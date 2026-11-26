@@ -29,6 +29,8 @@ interface WorkspaceDashboardProps {
   onTrashMap: (mapId: string, trashed: boolean) => void;
   onPermanentDelete: (mapId: string) => void;
   onMoveToFolder: (mapId: string, folderId: string | null) => void;
+  onExportWorkspaceBackup: () => void;
+  onImportWorkspaceBackup: (jsonText: string) => void;
 }
 
 const MiniMapPreview: React.FC<{ rootTopic: Topic }> = React.memo(
@@ -102,7 +104,10 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onTrashMap,
   onPermanentDelete,
   onMoveToFolder,
+  onExportWorkspaceBackup,
+  onImportWorkspaceBackup,
 }) => {
+  const wsInputRef = React.useRef<HTMLInputElement | null>(null);
   const [section, setSection] = useState<DashboardSection>('all');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -283,20 +288,56 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
         </nav>
 
         <div className="sidebar-footer">
+          <input
+            ref={wsInputRef}
+            type="file"
+            accept=".json"
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              const txt = await f.text();
+              onImportWorkspaceBackup(txt);
+            }}
+          />
           <button
             type="button"
             className="sidebar-action-btn"
             onClick={onImportClick}
           >
-            匯入 .xmind / .md
+            📂 匯入 .xmind / .md
+          </button>
+          <button
+            type="button"
+            className="sidebar-action-btn"
+            onClick={onExportWorkspaceBackup}
+          >
+            🔄 匯出同步工作區 (.json)
+          </button>
+          <button
+            type="button"
+            className="sidebar-action-btn"
+            onClick={() => wsInputRef.current?.click()}
+          >
+            📥 載入同步工作區 (.json)
           </button>
           <button
             type="button"
             className="sidebar-action-btn"
             onClick={onOpenIntegrations}
           >
-            Drive / Gemini 設定
+            ☁️ Drive 雲端同步 / AI
           </button>
+          <a
+            className="sidebar-action-btn"
+            style={{ textAlign: 'center', textDecoration: 'none' }}
+            href="https://deediaoyeh.github.io/mindmap-pro/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            🌐 開啟 GitHub 線上版 ↗
+          </a>
         </div>
       </aside>
 

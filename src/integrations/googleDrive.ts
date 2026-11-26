@@ -218,3 +218,79 @@ export async function uploadAttachmentToGoogleDrive(
 
   return (await res.json()) as DriveFileItem;
 }
+
+const WORKSPACE_SYNC_FILENAME = 'mindmap-workspace-sync.json';
+
+export async function pushWorkspaceToGoogleDrive(
+  accessToken: string,
+  workspaceJson: string,
+): Promise<string> {
+  const q = encodeURIComponent(
+    `name = '${WORKSPACE_SYNC_FILENAME}' and trashed = false`,
+  );
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1&fields=files(id,name)`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  let existingId: string | undefined;
+  if (searchRes.ok) {
+    const found = (await searchRes.json()) as { files?: Array<{ id: string }> };
+    existingId = found.files?.[0]?.id;
+  }
+
+  const boundary = `ws_sync_${Date.now().toString(36)}`;
+  const metadata = JSON.stringify({
+    name: WORKSPACE_SYNC_FILENAME,
+    mimeType: 'application/json',
+  });
+  const body = new Blob(
+    [
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`,
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${workspaceJson}\r\n`,
+      `--${boundary}--`,
+    ],
+    { type: `multipart/related; boundary=${boundary}` },
+  );
+
+  const uploadUrl = existingId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=multipart&fields=id`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+
+  const res = await fetch(uploadUrl, {
+    method: existingId ? 'PATCH' : 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body,
+  });
+  if (!res.ok) {
+    throw new Error(`同步工作區至 Google Drive 失敗 (${res.status})`);
+  }
+  const saved = (await res.json()) as { id: string };
+  return saved.id;
+}
+
+export async function pullWorkspaceFromGoogleDrive(
+  accessToken: string,
+): Promise<string | null> {
+  const q = encodeURIComponent(
+    `name = '${WORKSPACE_SYNC_FILENAME}' and trashed = false`,
+  );
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name)`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!searchRes.ok) {
+    throw new Error(`查詢雲端工作區失敗 (${searchRes.status})`);
+  }
+  const found = (await searchRes.json()) as { files?: Array<{ id: string }> };
+  const fileId = found.files?.[0]?.id;
+  if (!fileId) return null;
+
+  const dlRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!dlRes.ok) {
+    throw new Error(`下載雲端工作區失敗 (${dlRes.status})`);
+  }
+  return dlRes.text();
+}

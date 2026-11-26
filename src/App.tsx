@@ -93,6 +93,7 @@ import {
   downloadDriveFileBuffer,
   getDriveAutoSyncEnabled,
   getSavedGoogleClientId,
+  pushWorkspaceToGoogleDrive,
   requestDriveAccessToken,
   saveXMindToGoogleDrive,
   setDriveAutoSyncEnabled,
@@ -292,6 +293,10 @@ export function App() {
             ),
           }));
         }
+        await pushWorkspaceToGoogleDrive(
+          driveToken,
+          JSON.stringify(workspace),
+        );
         setDriveSyncState('synced');
       } catch {
         setDriveSyncState('error');
@@ -1747,6 +1752,24 @@ export function App() {
           onMoveToFolder={(mapId, folderId) =>
             setWorkspace((prev) => moveMapToFolder(prev, mapId, folderId))
           }
+          onExportWorkspaceBackup={() => {
+            const blob = new Blob([JSON.stringify(workspace, null, 2)], {
+              type: 'application/json;charset=utf-8',
+            });
+            downloadBlob(blob, `MindMap-Workspace-${APP_VERSION}.json`);
+          }}
+          onImportWorkspaceBackup={(jsonText) => {
+            try {
+              const parsed = JSON.parse(jsonText) as WorkspaceData;
+              if (Array.isArray(parsed.folders) && Array.isArray(parsed.maps)) {
+                setWorkspace(parsed);
+              } else {
+                window.alert('工作區檔案格式不正確');
+              }
+            } catch {
+              window.alert('無法解析工作區 JSON 檔案');
+            }
+          }}
         />
       ) : (
         <div
@@ -2615,6 +2638,23 @@ export function App() {
               m.id === activeMapId ? { ...m, driveFileId: fileId } : m,
             ),
           }));
+        }}
+        workspaceJson={JSON.stringify(workspace)}
+        onRestoreWorkspaceJson={(jsonText) => {
+          try {
+            const parsed = JSON.parse(jsonText) as WorkspaceData;
+            if (Array.isArray(parsed.folders) && Array.isArray(parsed.maps)) {
+              setWorkspace(parsed);
+              if (activeMapId) {
+                const updatedMap = parsed.maps.find((m) => m.id === activeMapId);
+                if (updatedMap) {
+                  setHistory(createHistory(getMapSheets(updatedMap)[0]));
+                }
+              }
+            }
+          } catch {
+            window.alert('雲端工作區資料解析失敗');
+          }
         }}
         onExportXMindBlob={() =>
           exportSheetsToXMindBlob(activeSheets, APP_VERSION)

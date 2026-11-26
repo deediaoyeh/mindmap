@@ -3,6 +3,8 @@ import {
   downloadDriveFileBuffer,
   getSavedGoogleClientId,
   listXMindFilesInDrive,
+  pullWorkspaceFromGoogleDrive,
+  pushWorkspaceToGoogleDrive,
   requestDriveAccessToken,
   saveGoogleClientId,
   saveXMindToGoogleDrive,
@@ -25,6 +27,8 @@ interface IntegrationsModalProps {
   onAutoSyncChange: (enabled: boolean) => void;
   activeDriveFileId?: string;
   onDriveFileLinked: (fileId: string) => void;
+  workspaceJson: string;
+  onRestoreWorkspaceJson: (jsonText: string) => void;
   onExportXMindBlob: () => Promise<Blob>;
   onImportXMindBuffer: (buffer: ArrayBuffer) => Promise<void>;
   onExportNotebookLMMarkdown: () => void;
@@ -44,6 +48,8 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({
   onAutoSyncChange,
   activeDriveFileId,
   onDriveFileLinked,
+  workspaceJson,
+  onRestoreWorkspaceJson,
   onExportXMindBlob,
   onImportXMindBuffer,
   onExportNotebookLMMarkdown,
@@ -188,9 +194,62 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({
                 />
               </label>
               <p className="field-hint">
-                需於 Google Cloud Console 啟用 Google Drive API 並將{' '}
-                <code>http://localhost:5173</code> 加入已授權的 JavaScript 來源。
+                於 Google Cloud Console 啟用 Google Drive API，並將本機{' '}
+                <code>http://localhost:5173</code> 與線上版{' '}
+                <code>https://deediaoyeh.github.io</code> 加入已授權的 JavaScript 來源，即可跨本機與網頁版雙向同步整個工作區！
               </p>
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="toolbar-btn primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setStatus('正在推送整個工作區至 Google Drive...');
+                    try {
+                      const token = await ensureDriveToken();
+                      await pushWorkspaceToGoogleDrive(token, workspaceJson);
+                      setStatus('✓ 已將完整工作區（所有資料夾與心智圖）同步至 Google Drive！');
+                    } catch (err) {
+                      setStatus(
+                        err instanceof Error ? err.message : '推送工作區失敗',
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  ☁️ 推送完整工作區到雲端
+                </button>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setStatus('正在從 Google Drive 載入同步工作區...');
+                    try {
+                      const token = await ensureDriveToken();
+                      const remoteJson = await pullWorkspaceFromGoogleDrive(token);
+                      if (!remoteJson) {
+                        setStatus('雲端尚無同步工作區紀錄');
+                      } else {
+                        onRestoreWorkspaceJson(remoteJson);
+                        setStatus('✓ 已從 Google Drive 同步更新本機工作區！');
+                      }
+                    } catch (err) {
+                      setStatus(
+                        err instanceof Error ? err.message : '拉取工作區失敗',
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  📥 從雲端拉取同步工作區
+                </button>
+              </div>
 
               <label className="autosync-toggle">
                 <input

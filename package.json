@@ -1,12 +1,13 @@
 {
   "name": "mindmap",
   "private": true,
-  "version": "1.8.1+20261126.2209",
+  "version": "1.9.0+20261127.0610",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:portable": "tsc -b && vite build --config vite.portable.config.ts",
+    "sync": "bash scripts/sync-release.sh",
     "preview": "vite preview",
     "test": "vitest run"
   },
