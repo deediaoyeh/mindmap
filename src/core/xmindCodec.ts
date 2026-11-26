@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { sanitizeNoteHtml } from './noteSanitizer';
 import { createId } from './topicTree';
 import type { LayoutDirection, Sheet, Topic } from './types';
 
@@ -11,6 +12,9 @@ interface RawXMindTopic {
   };
   notes?: {
     plain?: {
+      content?: string;
+    };
+    realHTML?: {
       content?: string;
     };
   };
@@ -49,8 +53,16 @@ function normalizeTopic(raw: RawXMindTopic, isRoot = false): Topic {
   if (attached && attached.length > 0) {
     topic.children = { attached };
   }
-  if (raw.notes?.plain?.content) {
-    topic.notes = { plain: { content: raw.notes.plain.content } };
+  if (raw.notes?.plain?.content || raw.notes?.realHTML?.content) {
+    const cleanHtml = raw.notes?.realHTML?.content
+      ? sanitizeNoteHtml(raw.notes.realHTML.content)
+      : undefined;
+    topic.notes = {
+      ...(raw.notes?.plain?.content
+        ? { plain: { content: raw.notes.plain.content } }
+        : {}),
+      ...(cleanHtml ? { realHTML: { content: cleanHtml } } : {}),
+    };
   }
   if (raw.labels && raw.labels.length > 0) {
     topic.labels = raw.labels;
@@ -72,7 +84,7 @@ function serializeTopic(topic: Topic, isRoot = false): RawXMindTopic {
   if (attached && attached.length > 0) {
     out.children = { attached };
   }
-  if (topic.notes?.plain?.content) {
+  if (topic.notes?.plain?.content || topic.notes?.realHTML?.content) {
     out.notes = topic.notes;
   }
   if (topic.labels && topic.labels.length > 0) {

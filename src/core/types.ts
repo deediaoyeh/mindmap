@@ -16,6 +16,9 @@ export interface TopicNotes {
   plain?: {
     content: string;
   };
+  realHTML?: {
+    content: string;
+  };
 }
 
 export interface TopicChildren {

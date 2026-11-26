@@ -23,6 +23,7 @@ interface RightSidePanelsProps {
   onSetIllustration: (illustration: string | undefined) => void;
   onSetComment: (id: string, comment: string | undefined) => void;
   onChangeDirection: (dir: LayoutDirection) => void;
+  onOpenNoteEditor?: (id: string) => void;
 }
 
 const COLOR_SWATCHES = [
@@ -42,7 +43,11 @@ const COLOR_SWATCHES = [
 ];
 
 function collectCommentedTopics(topic: Topic, out: Topic[] = []): Topic[] {
-  if (topic.comment || topic.notes?.plain?.content) {
+  if (
+    topic.comment ||
+    topic.notes?.plain?.content ||
+    topic.notes?.realHTML?.content
+  ) {
     out.push(topic);
   }
   for (const c of getAttachedChildren(topic)) {
@@ -174,6 +179,7 @@ export const RightSidePanels: React.FC<RightSidePanelsProps> = ({
   onSetIllustration,
   onSetComment,
   onChangeDirection,
+  onOpenNoteEditor,
 }) => {
   const [markerTab, setMarkerTab] = useState<
     'marker' | 'sticker' | 'illustration'
@@ -435,6 +441,15 @@ export const RightSidePanels: React.FC<RightSidePanelsProps> = ({
               >
                 儲存評論
               </button>
+              {onOpenNoteEditor && (
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  onClick={() => onOpenNoteEditor(selectedTopic.id)}
+                >
+                  📝 開啟 HTML 筆記編輯器
+                </button>
+              )}
             </div>
 
             <div className="side-group">

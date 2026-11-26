@@ -11,11 +11,16 @@ import {
 import { IntegrationsModal } from './components/IntegrationsModal';
 import { MindMapCanvas, type Viewport } from './components/MindMapCanvas';
 import { NodeContextMenu } from './components/NodeContextMenu';
+import { NoteEditorModal } from './components/NoteEditorModal';
 import { OutlinerView } from './components/OutlinerView';
 import {
   RightSidePanels,
   type RightPanelMode,
 } from './components/RightSidePanels';
+import {
+  SecurityGateOverlay,
+  SecuritySettingsModal,
+} from './components/SecurityGate';
 import {
   GanttDrawer,
   PitchOverlay,
@@ -110,6 +115,13 @@ import {
   writeBlobToHandle,
   type LocalFileHandleLike,
 } from './integrations/localFile';
+import {
+  logoutStudioSession,
+  readValidSession,
+  shouldRequireWorkspaceAuth,
+  touchSessionActivity,
+  type StudioSession,
+} from './security/studioAuth';
 import { APP_VERSION } from './version';
 
 function getInitialViewport(): Viewport {
@@ -214,6 +226,50 @@ export function App() {
   const [shareUnlocked, setShareUnlocked] = useState(false);
   const [sharePwInput, setSharePwInput] = useState('');
   const [sharedSheetIdx, setSharedSheetIdx] = useState(0);
+  const [authSession, setAuthSession] = useState<StudioSession | null>(() =>
+    readValidSession(),
+  );
+  const [manualLocked, setManualLocked] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
+  const [noteEditorTarget, setNoteEditorTarget] = useState<{
+    nodeId: string;
+    readOnly?: boolean;
+  } | null>(null);
+
+  const handleLockWorkspace = useCallback(() => {
+    logoutStudioSession();
+    setAuthSession(null);
+    setManualLocked(true);
+  }, []);
+
+  // Periodic 2FA session validity & idle timeout enforcement (2-hour lifetime & idle lock).
+  useEffect(() => {
+    if (!authSession) return;
+    let lastTouch = Date.now();
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch > 30_000) {
+        lastTouch = now;
+        const refreshed = touchSessionActivity(now);
+        if (!refreshed) {
+          setAuthSession(null);
+        }
+      }
+    };
+    const timer = window.setInterval(() => {
+      const valid = readValidSession();
+      if (!valid) {
+        setAuthSession(null);
+      }
+    }, 30_000);
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
+  }, [authSession]);
 
   // Detect `#share=...` URL hash on initial load and hashchange so shared links open in Viewer Mode!
   useEffect(() => {
@@ -519,21 +575,16 @@ export function App() {
     [commitSheet],
   );
 
-  const handleInsertNote = () => {
-    setOpenMenu(null);
-    const current = findTopic(sheet.rootTopic, selectedId);
-    const next = window.prompt(
-      '輸入節點筆記（留空可清除）：',
-      current?.notes?.plain?.content ?? '',
-    );
-    if (next === null) return;
-    commitSheet((prev) => ({
-      ...prev,
-      rootTopic: updateTopicMeta(prev.rootTopic, selectedId, {
-        notes: next.trim() ? { plain: { content: next.trim() } } : undefined,
-      }),
-    }));
-  };
+  const handleInsertNote = useCallback(
+    (targetId?: string) => {
+      setOpenMenu(null);
+      setNoteEditorTarget({
+        nodeId: typeof targetId === 'string' ? targetId : selectedId,
+        readOnly: false,
+      });
+    },
+    [selectedId],
+  );
 
   const handleInsertLabel = () => {
     setOpenMenu(null);
@@ -1305,12 +1356,31 @@ export function App() {
     [sheet.rootTopic, commitSheet],
   );
 
+  const isWorkspaceLocked =
+    manualLocked || (shouldRequireWorkspaceAuth() && !authSession);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const inEditableElement = Boolean(
+        targetEl &&
+          (targetEl.tagName === 'INPUT' ||
+            targetEl.tagName === 'TEXTAREA' ||
+            targetEl.tagName === 'SELECT' ||
+            targetEl.isContentEditable),
+      );
       if (
+        inEditableElement ||
+        isWorkspaceLocked ||
+        Boolean(sharedPkg) ||
         !activeMapId ||
         editingId ||
         modalOpen ||
+        shareOpen ||
+        tutorialOpen ||
+        pitchOpen ||
+        securityOpen ||
+        Boolean(noteEditorTarget) ||
         renamingTitle ||
         searchOpen ||
         Boolean(viewerTarget)
@@ -1437,8 +1507,18 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeMapId,
+    isWorkspaceLocked,
+    sharedPkg,
     editingId,
     modalOpen,
+    shareOpen,
+    tutorialOpen,
+    pitchOpen,
+    securityOpen,
+    noteEditorTarget,
+    renamingTitle,
+    searchOpen,
+    viewerTarget,
     selectedId,
     layout.nodes,
     handleUndo,
@@ -1662,6 +1742,9 @@ export function App() {
             onOpenAttachmentPreview={(attachment) =>
               setViewerTarget({ kind: 'attachment', attachment })
             }
+            onOpenNoteEditor={(id) =>
+              setNoteEditorTarget({ nodeId: id, readOnly: true })
+            }
           />
         </main>
 
@@ -1697,7 +1780,35 @@ export function App() {
           target={viewerTarget}
           onClose={() => setViewerTarget(null)}
         />
+        {noteEditorTarget && (
+          <NoteEditorModal
+            open={Boolean(noteEditorTarget)}
+            topicTitle={
+              findTopic(curSharedSheet.rootTopic, noteEditorTarget.nodeId)
+                ?.title ?? curSharedSheet.title
+            }
+            notes={
+              findTopic(curSharedSheet.rootTopic, noteEditorTarget.nodeId)
+                ?.notes
+            }
+            readOnly
+            onClose={() => setNoteEditorTarget(null)}
+            onSave={() => {}}
+          />
+        )}
       </div>
+    );
+  }
+
+  // Cloud Security Gate (Fail-Closed on public online version before exposing workspace/editor)
+  if (isWorkspaceLocked) {
+    return (
+      <SecurityGateOverlay
+        onAuthenticated={(sess) => {
+          setAuthSession(sess);
+          setManualLocked(false);
+        }}
+      />
     );
   }
 
@@ -1770,6 +1881,8 @@ export function App() {
               window.alert('無法解析工作區 JSON 檔案');
             }
           }}
+          onOpenSecurity={() => setSecurityOpen(true)}
+          onLockWorkspace={handleLockWorkspace}
         />
       ) : (
         <div
@@ -1992,10 +2105,10 @@ export function App() {
                     <button
                       type="button"
                       className="popover-item"
-                      onClick={handleInsertNote}
+                      onClick={() => handleInsertNote(selectedId)}
                     >
                       <span>📝</span>
-                      <span>Note（筆記）</span>
+                      <span>Note（HTML 筆記）</span>
                     </button>
                     <button
                       type="button"
@@ -2259,6 +2372,22 @@ export function App() {
               >
                 ◫
               </button>
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setSecurityOpen(true)}
+                data-tooltip="安全規範與雙重驗證設定"
+              >
+                🛡
+              </button>
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={handleLockWorkspace}
+                data-tooltip="鎖定工作區並登出"
+              >
+                🔒
+              </button>
             </div>
           </header>
 
@@ -2290,6 +2419,9 @@ export function App() {
                 }
                 onOpenAttachmentPreview={(attachment) =>
                   setViewerTarget({ kind: 'attachment', attachment })
+                }
+                onOpenNoteEditor={(id) =>
+                  setNoteEditorTarget({ nodeId: id, readOnly: false })
                 }
               />
             ) : (
@@ -2410,7 +2542,7 @@ export function App() {
                 hasClipboard={Boolean(clipboardTopic)}
                 onClose={() => setContextMenu(null)}
                 onInsertZone={handleInsertZone}
-                onInsertNote={handleInsertNote}
+                onInsertNote={() => handleInsertNote(contextMenu.nodeId)}
                 onInsertLabel={handleInsertLabel}
                 onToggleTodo={() => handleToggleTodo(contextMenu.nodeId)}
                 onInsertTask={handleInsertTask}
@@ -2525,6 +2657,9 @@ export function App() {
                 }))
               }
               onChangeDirection={handleDirectionChange}
+              onOpenNoteEditor={(id) =>
+                setNoteEditorTarget({ nodeId: id, readOnly: false })
+              }
             />
 
             <GanttDrawer
@@ -2603,10 +2738,18 @@ export function App() {
           const md = exportSheetToMarkdown(sheet);
           await navigator.clipboard.writeText(md);
         }}
-        onPreviewSharedUrl={(url) => {
+        onPreviewSharedUrl={async (url) => {
           const hashIdx = url.indexOf('#share=');
           if (hashIdx >= 0) {
-            window.location.hash = url.slice(hashIdx);
+            const hashSlice = url.slice(hashIdx);
+            window.location.hash = hashSlice;
+            const pkg = await decodeSharedPackage(hashSlice);
+            if (pkg) {
+              setSharedPkg(pkg);
+              setSharedSheetIdx(0);
+              setShareUnlocked(!pkg.settings.password);
+              setSharePwInput('');
+            }
           }
         }}
       />
@@ -2694,6 +2837,39 @@ export function App() {
             ? (fileId) => downloadDriveFileBuffer(driveToken, fileId)
             : undefined
         }
+      />
+
+      {noteEditorTarget && (
+        <NoteEditorModal
+          open={Boolean(noteEditorTarget)}
+          topicTitle={
+            findTopic(sheet.rootTopic, noteEditorTarget.nodeId)?.title ??
+            sheet.rootTopic.title
+          }
+          notes={findTopic(sheet.rootTopic, noteEditorTarget.nodeId)?.notes}
+          readOnly={noteEditorTarget.readOnly}
+          onClose={() => setNoteEditorTarget(null)}
+          onSave={(nextNotes) => {
+            const tid = noteEditorTarget.nodeId;
+            commitSheet((prev) => ({
+              ...prev,
+              rootTopic: updateTopicMeta(prev.rootTopic, tid, {
+                notes: nextNotes,
+              }),
+            }));
+          }}
+        />
+      )}
+
+      <SecuritySettingsModal
+        open={securityOpen}
+        session={authSession}
+        onClose={() => setSecurityOpen(false)}
+        onLockNow={handleLockWorkspace}
+        onSessionChange={(sess) => {
+          setAuthSession(sess);
+          setManualLocked(false);
+        }}
       />
     </>
   );

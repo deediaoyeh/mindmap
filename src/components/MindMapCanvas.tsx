@@ -43,6 +43,7 @@ interface MindMapCanvasProps {
   ) => void;
   onOpenImagePreview?: (title: string, dataUrl: string) => void;
   onOpenAttachmentPreview?: (attachment: TopicAttachment) => void;
+  onOpenNoteEditor?: (topicId: string) => void;
 }
 
 interface DragState {
@@ -174,6 +175,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
   onExternalDrop,
   onOpenImagePreview,
   onOpenAttachmentPreview,
+  onOpenNoteEditor,
 }) => {
   const internalSvgRef = useRef<SVGSVGElement | null>(null);
   const svgRef = svgElementRef ?? internalSvgRef;
@@ -929,6 +931,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
 
                     {/* Compact metadata strip below node */}
                     {(node.topic.notes?.plain?.content ||
+                      node.topic.notes?.realHTML?.content ||
                       node.topic.comment ||
                       node.topic.task ||
                       node.topic.href ||
@@ -945,13 +948,24 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
                                 {node.topic.task.progress ?? 0}%
                               </span>
                             )}
-                            {node.topic.notes?.plain?.content && (
-                              <span
-                                className="node-meta-pill"
-                                title={node.topic.notes.plain.content}
+                            {(node.topic.notes?.plain?.content ||
+                              node.topic.notes?.realHTML?.content) && (
+                              <button
+                                type="button"
+                                className="node-meta-pill link"
+                                style={{ cursor: 'pointer' }}
+                                title="點擊開啟 HTML 筆記檢視 / 編輯器"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenNoteEditor?.(node.topic.id);
+                                }}
                               >
-                                📝 {node.topic.notes.plain.content}
-                              </span>
+                                📝{' '}
+                                {(
+                                  node.topic.notes?.plain?.content ?? 'HTML 筆記'
+                                ).slice(0, 22)}
+                              </button>
                             )}
                             {node.topic.comment && (
                               <span

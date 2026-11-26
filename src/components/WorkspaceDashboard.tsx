@@ -31,6 +31,8 @@ interface WorkspaceDashboardProps {
   onMoveToFolder: (mapId: string, folderId: string | null) => void;
   onExportWorkspaceBackup: () => void;
   onImportWorkspaceBackup: (jsonText: string) => void;
+  onOpenSecurity: () => void;
+  onLockWorkspace: () => void;
 }
 
 const MiniMapPreview: React.FC<{ rootTopic: Topic }> = React.memo(
@@ -106,6 +108,8 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onMoveToFolder,
   onExportWorkspaceBackup,
   onImportWorkspaceBackup,
+  onOpenSecurity,
+  onLockWorkspace,
 }) => {
   const wsInputRef = React.useRef<HTMLInputElement | null>(null);
   const [section, setSection] = useState<DashboardSection>('all');
@@ -328,6 +332,20 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             onClick={onOpenIntegrations}
           >
             ☁️ Drive 雲端同步 / AI
+          </button>
+          <button
+            type="button"
+            className="sidebar-action-btn"
+            onClick={onOpenSecurity}
+          >
+            🛡 安全規範與雙重驗證
+          </button>
+          <button
+            type="button"
+            className="sidebar-action-btn"
+            onClick={onLockWorkspace}
+          >
+            🔒 鎖定工作區並登出
           </button>
           <a
             className="sidebar-action-btn"

@@ -1,5 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { buildShareUrl } from '../core/shareUrlCodec';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  buildShareUrl,
+  buildShareUrlSync,
+  resolveShareBaseUrl,
+  type SharedPackage,
+} from '../core/shareUrlCodec';
 import { getAttachedChildren } from '../core/topicTree';
 import type { Sheet, Topic, TopicTask } from '../core/types';
 
@@ -43,15 +48,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [shareUrl, setShareUrl] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
+  const shareInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    const base =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}${window.location.pathname}`
-        : 'https://mindmap.app/';
-    void buildShareUrl(base, {
+  const sharePkg = useMemo<SharedPackage>(
+    () => ({
       v: 1,
       title: sheetTitle,
       settings: {
@@ -62,13 +62,37 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           : {}),
       },
       sheets,
-    }).then((url) => {
-      if (!cancelled) setShareUrl(url);
-    });
+    }),
+    [sheetTitle, allowEdit, allowDownload, usePassword, password, sheets],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const base =
+      typeof window !== 'undefined'
+        ? resolveShareBaseUrl(window.location)
+        : resolveShareBaseUrl();
+
+    // Populate immediately with synchronous non-blocking token so URL is NEVER blank!
+    const immediateUrl = buildShareUrlSync(base, sharePkg);
+    setShareUrl(immediateUrl);
+
+    // Upgrade asynchronously to deflate-compressed token when smaller.
+    void buildShareUrl(base, sharePkg)
+      .then((compressedUrl) => {
+        if (!cancelled && compressedUrl) {
+          setShareUrl(compressedUrl);
+        }
+      })
+      .catch(() => {
+        // Keep immediateUrl on any compression error
+      });
+
     return () => {
       cancelled = true;
     };
-  }, [open, sheetTitle, sheets, allowEdit, allowDownload, usePassword, password]);
+  }, [open, sharePkg]);
 
   if (!open) return null;
 
@@ -175,8 +199,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           ) : (
             <div className="modal-section">
               <label className="field-label">
-                分享連結（部署上線後可直接傳給任何人開啟觀看）
+                分享連結（已自動編碼，任何人開啟網址皆免登入直接依權限觀看）
                 <input
+                  ref={shareInputRef}
                   readOnly
                   className="field-input"
                   value={shareUrl}
@@ -227,8 +252,23 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 <button
                   type="button"
                   className="toolbar-btn primary"
+                  disabled={!shareUrl}
                   onClick={async () => {
-                    await navigator.clipboard.writeText(shareUrl);
+                    if (!shareUrl) return;
+                    let copied = false;
+                    if (navigator.clipboard?.writeText) {
+                      try {
+                        await navigator.clipboard.writeText(shareUrl);
+                        copied = true;
+                      } catch {
+                        copied = false;
+                      }
+                    }
+                    if (!copied && shareInputRef.current) {
+                      shareInputRef.current.focus();
+                      shareInputRef.current.select();
+                      document.execCommand('copy');
+                    }
                     setCopiedLink(true);
                     setTimeout(() => setCopiedLink(false), 2000);
                   }}

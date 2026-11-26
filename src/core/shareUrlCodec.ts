@@ -1,5 +1,8 @@
 import type { Sheet, Topic } from './types';
 
+export const PUBLIC_ONLINE_SHARE_BASE =
+  'https://deediaoyeh.github.io/mindmap-pro/';
+
 export interface ShareSettings {
   allowEdit: boolean;
   allowDownload: boolean;
@@ -15,8 +18,10 @@ export interface SharedPackage {
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...sub);
   }
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -41,6 +46,12 @@ function slimTopicForUrl(topic: Topic): Topic {
   if (next.attachment?.dataUrl && next.attachment.dataUrl.length > 24000) {
     next.attachment = { ...next.attachment, dataUrl: undefined };
   }
+  if (
+    next.notes?.realHTML?.content &&
+    next.notes.realHTML.content.length > 32000
+  ) {
+    next.notes = next.notes.plain ? { plain: next.notes.plain } : undefined;
+  }
   if (next.children?.attached) {
     next.children = {
       attached: next.children.attached.map(slimTopicForUrl),
@@ -49,7 +60,7 @@ function slimTopicForUrl(topic: Topic): Topic {
   return next;
 }
 
-export async function encodeSharedPackage(pkg: SharedPackage): Promise<string> {
+function prepareSlimBytes(pkg: SharedPackage): Uint8Array {
   const slimPkg: SharedPackage = {
     ...pkg,
     sheets: pkg.sheets.map((s) => ({
@@ -57,19 +68,76 @@ export async function encodeSharedPackage(pkg: SharedPackage): Promise<string> {
       rootTopic: slimTopicForUrl(s.rootTopic),
     })),
   };
-  const json = JSON.stringify(slimPkg);
-  const rawBytes = new TextEncoder().encode(json);
+  return new TextEncoder().encode(JSON.stringify(slimPkg));
+}
+
+export function resolveShareBaseUrl(loc?: {
+  protocol?: string;
+  hostname?: string;
+  origin?: string;
+  pathname?: string;
+}): string {
+  if (!loc) return PUBLIC_ONLINE_SHARE_BASE;
+  const proto = loc.protocol ?? '';
+  const host = loc.hostname ?? '';
+  if (
+    proto === 'file:' ||
+    !loc.origin ||
+    loc.origin === 'null' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1'
+  ) {
+    return PUBLIC_ONLINE_SHARE_BASE;
+  }
+  return `${loc.origin}${loc.pathname ?? '/'}`;
+}
+
+/**
+ * Synchronous non-blocking encoder (`u.<base64url>`) so UI immediately has a valid share URL
+ * without waiting on async stream compression.
+ */
+export function encodeSharedPackageSync(pkg: SharedPackage): string {
+  return `u.${bytesToBase64Url(prepareSlimBytes(pkg))}`;
+}
+
+export function buildShareUrlSync(baseUrl: string, pkg: SharedPackage): string {
+  const cleanBase = baseUrl.split('#')[0];
+  return `${cleanBase}#share=${encodeSharedPackageSync(pkg)}`;
+}
+
+async function pipeWithTimeout(
+  stream: ReadableStream<Uint8Array>,
+  timeoutMs = 1500,
+): Promise<Uint8Array> {
+  const bufPromise = new Response(stream).arrayBuffer();
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error('stream timeout')), timeoutMs);
+  });
+  const buf = await Promise.race([bufPromise, timeoutPromise]);
+  return new Uint8Array(buf);
+}
+
+export async function encodeSharedPackage(pkg: SharedPackage): Promise<string> {
+  const rawBytes = prepareSlimBytes(pkg);
 
   if (typeof CompressionStream !== 'undefined') {
     try {
-      const cs = new CompressionStream('deflate-raw');
-      const writer = cs.writable.getWriter();
-      await writer.write(rawBytes);
-      await writer.close();
-      const compressedBuf = await new Response(cs.readable).arrayBuffer();
-      return `z.${bytesToBase64Url(new Uint8Array(compressedBuf))}`;
+      // Pipe readable -> CompressionStream concurrently so internal backpressure NEVER deadlocks!
+      const compressedStream = new Blob([rawBytes])
+        .stream()
+        .pipeThrough(
+          new CompressionStream('deflate-raw') as unknown as ReadableWritablePair<
+            Uint8Array,
+            Uint8Array
+          >,
+        );
+      const compressedBytes = await pipeWithTimeout(compressedStream, 1500);
+      if (compressedBytes.length > 0 && compressedBytes.length < rawBytes.length) {
+        return `z.${bytesToBase64Url(compressedBytes)}`;
+      }
     } catch {
-      // Fallback to uncompressed base64url
+      // Fallback cleanly to uncompressed base64url
     }
   }
 
@@ -80,18 +148,23 @@ export async function decodeSharedPackage(
   token: string,
 ): Promise<SharedPackage | null> {
   try {
-    const trimmed = token.trim().replace(/^#?share=/, '');
+    const hashIdx = token.indexOf('#share=');
+    const rawPart = hashIdx >= 0 ? token.slice(hashIdx) : token;
+    const trimmed = rawPart.trim().replace(/^#?share=/, '');
     if (!trimmed) return null;
 
     let jsonBytes: Uint8Array;
     if (trimmed.startsWith('z.') && typeof DecompressionStream !== 'undefined') {
       const compressed = base64UrlToBytes(trimmed.slice(2));
-      const ds = new DecompressionStream('deflate-raw');
-      const writer = ds.writable.getWriter();
-      await writer.write(compressed);
-      await writer.close();
-      const buf = await new Response(ds.readable).arrayBuffer();
-      jsonBytes = new Uint8Array(buf);
+      const decompressedStream = new Blob([compressed])
+        .stream()
+        .pipeThrough(
+          new DecompressionStream('deflate-raw') as unknown as ReadableWritablePair<
+            Uint8Array,
+            Uint8Array
+          >,
+        );
+      jsonBytes = await pipeWithTimeout(decompressedStream, 2500);
     } else if (trimmed.startsWith('u.')) {
       jsonBytes = base64UrlToBytes(trimmed.slice(2));
     } else {
