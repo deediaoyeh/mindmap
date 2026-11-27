@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -15,18 +17,46 @@ const PRODUCTION_CSP = [
   "form-action 'self'",
 ].join('; ');
 
+function readCurrentAppVersion(): string {
+  try {
+    const raw = fs.readFileSync(
+      path.resolve(__dirname, 'src/version.ts'),
+      'utf-8',
+    );
+    return raw.match(/v\d{4}\.\d{2}\.\d{2}-\d{4}/)?.[0] ?? 'v1.0.0';
+  } catch {
+    return 'v1.0.0';
+  }
+}
+
 export default defineConfig({
   base: './',
   plugins: [
     react(),
     {
-      name: 'inject-security-headers',
+      name: 'inject-security-headers-and-version',
       apply: 'build',
       transformIndexHtml(html) {
         const metaTags =
+          `    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />\n` +
+          `    <meta http-equiv="Pragma" content="no-cache" />\n` +
           `    <meta http-equiv="Content-Security-Policy" content="${PRODUCTION_CSP}" />\n` +
           `    <meta name="referrer" content="strict-origin-when-cross-origin" />`;
-        return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n${metaTags}`);
+        return html.replace(
+          '<meta charset="UTF-8" />',
+          `<meta charset="UTF-8" />\n${metaTags}`,
+        );
+      },
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'version.json',
+          source: JSON.stringify(
+            { version: readCurrentAppVersion(), builtAt: new Date().toISOString() },
+            null,
+            2,
+          ),
+        });
       },
     },
   ],

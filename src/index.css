@@ -234,6 +234,8 @@ body,
   padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
   font-size: 13px;
   font-family: inherit;
 }

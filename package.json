@@ -1,7 +1,7 @@
 {
   "name": "mindmap",
   "private": true,
-  "version": "1.10.0+20261127.0717",
+  "version": "1.11.0+20261127.1228",
   "type": "module",
   "scripts": {
     "dev": "vite",

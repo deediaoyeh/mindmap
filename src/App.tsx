@@ -116,6 +116,7 @@ import {
   type LocalFileHandleLike,
 } from './integrations/localFile';
 import {
+  isCloudEnvironment,
   logoutStudioSession,
   readValidSession,
   shouldRequireWorkspaceAuth,
@@ -240,6 +241,31 @@ export function App() {
     logoutStudioSession();
     setAuthSession(null);
     setManualLocked(true);
+  }, []);
+
+  // Auto-detect newly deployed GitHub Pages version on tab focus so browser never stays on stale cached build.
+  useEffect(() => {
+    if (!isCloudEnvironment()) return;
+    const checkLatestVersion = async () => {
+      try {
+        const resp = await fetch(`./version.json?t=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        if (!resp.ok) return;
+        const data = (await resp.json()) as { version?: string };
+        if (data.version && data.version !== APP_VERSION) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('v', data.version);
+          window.location.replace(url.toString());
+        }
+      } catch {
+        // Ignore offline/network errors
+      }
+    };
+    void checkLatestVersion();
+    const onFocus = () => void checkLatestVersion();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   // Periodic 2FA session validity & idle timeout enforcement (2-hour lifetime & idle lock).

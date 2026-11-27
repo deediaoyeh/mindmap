@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildShareUrl,
   buildShareUrlSync,
+  PUBLIC_ONLINE_SHARE_BASE,
   resolveShareBaseUrl,
   type SharedPackage,
 } from '../core/shareUrlCodec';
@@ -45,7 +46,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [allowDownload, setAllowDownload] = useState(true);
   const [usePassword, setUsePassword] = useState(false);
   const [password, setPassword] = useState('');
-  const [shareUrl, setShareUrl] = useState('');
+  const [compressedShareUrl, setCompressedShareUrl] = useState<string | null>(
+    null,
+  );
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const shareInputRef = useRef<HTMLInputElement | null>(null);
@@ -66,7 +69,22 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     [sheetTitle, allowEdit, allowDownload, usePassword, password, sheets],
   );
 
+  // Zero-latency synchronous fallback URL computed directly during render so input is NEVER blank!
+  const immediateShareUrl = useMemo(() => {
+    if (!open) return '';
+    try {
+      const base =
+        typeof window !== 'undefined'
+          ? resolveShareBaseUrl(window.location)
+          : resolveShareBaseUrl();
+      return buildShareUrlSync(base, sharePkg);
+    } catch {
+      return PUBLIC_ONLINE_SHARE_BASE;
+    }
+  }, [open, sharePkg]);
+
   useEffect(() => {
+    setCompressedShareUrl(null);
     if (!open) return;
     let cancelled = false;
     const base =
@@ -74,25 +92,23 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         ? resolveShareBaseUrl(window.location)
         : resolveShareBaseUrl();
 
-    // Populate immediately with synchronous non-blocking token so URL is NEVER blank!
-    const immediateUrl = buildShareUrlSync(base, sharePkg);
-    setShareUrl(immediateUrl);
-
     // Upgrade asynchronously to deflate-compressed token when smaller.
     void buildShareUrl(base, sharePkg)
       .then((compressedUrl) => {
         if (!cancelled && compressedUrl) {
-          setShareUrl(compressedUrl);
+          setCompressedShareUrl(compressedUrl);
         }
       })
       .catch(() => {
-        // Keep immediateUrl on any compression error
+        // Keep immediateShareUrl on any compression error
       });
 
     return () => {
       cancelled = true;
     };
   }, [open, sharePkg]);
+
+  const shareUrl = compressedShareUrl || immediateShareUrl;
 
   if (!open) return null;
 
