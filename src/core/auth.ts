@@ -89,13 +89,13 @@ export function saveAuthClientId(clientId: string): void {
 }
 
 export function getStoredAuthToken(): string | null {
-  if (typeof sessionStorage === 'undefined') return null;
-  const token = sessionStorage.getItem(TOKEN_KEY);
-  const expiry = Number(sessionStorage.getItem(EXPIRY_KEY) || '0');
+  if (typeof localStorage === 'undefined') return null;
+  const token = localStorage.getItem(TOKEN_KEY);
+  const expiry = Number(localStorage.getItem(EXPIRY_KEY) || '0');
   if (!token || !expiry || Date.now() >= expiry) {
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(EXPIRY_KEY);
-    sessionStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(EXPIRY_KEY);
+    localStorage.removeItem(USER_KEY);
     return null;
   }
   return token;
@@ -105,15 +105,15 @@ export function storeAuthToken(
   accessToken: string,
   expiresInSeconds = 3600,
 ): void {
-  if (typeof sessionStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') return;
   const safeExpiry = Date.now() + Math.max(60, expiresInSeconds - 60) * 1000;
-  sessionStorage.setItem(TOKEN_KEY, accessToken);
-  sessionStorage.setItem(EXPIRY_KEY, String(safeExpiry));
+  localStorage.setItem(TOKEN_KEY, accessToken);
+  localStorage.setItem(EXPIRY_KEY, String(safeExpiry));
 }
 
 export function getStoredAuthUser(): AuthenticatedUser | null {
-  if (typeof sessionStorage === 'undefined') return null;
-  const raw = sessionStorage.getItem(USER_KEY);
+  if (typeof localStorage === 'undefined') return null;
+  const raw = localStorage.getItem(USER_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as AuthenticatedUser;
@@ -125,15 +125,16 @@ export function getStoredAuthUser(): AuthenticatedUser | null {
 }
 
 export function storeAuthUser(user: AuthenticatedUser): void {
-  if (typeof sessionStorage === 'undefined') return;
-  sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
 }
 
 export function clearStoredAuth(): void {
-  if (typeof sessionStorage === 'undefined') return;
-  sessionStorage.removeItem(TOKEN_KEY);
-  sessionStorage.removeItem(EXPIRY_KEY);
-  sessionStorage.removeItem(USER_KEY);
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(EXPIRY_KEY);
+    localStorage.removeItem(USER_KEY);
+  }
   clearSecuritySession();
 }
 

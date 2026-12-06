@@ -350,10 +350,10 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
               title={driveSyncMsg || '同步至 Google Drive (XMind_Studio)'}
             >
               {driveSyncState === 'syncing'
-                ? '↻ Google Drive 同步中...'
+                ? '↻ Google Drive 雙向同步中...'
                 : driveSyncState === 'error'
                   ? `⚠ 同步失敗（點擊重試）`
-                  : `☁ Drive 已同步${driveSyncMsg ? ` (${driveSyncMsg})` : ''}`}
+                  : `☁ 立即雙向同步${driveSyncMsg ? ` (${driveSyncMsg})` : ''}`}
             </button>
           ) : (
             onConnectDrive && (

@@ -76,6 +76,7 @@ import {
   deleteFolder,
   getMapSheets,
   loadWorkspace,
+  mergeWorkspaces,
   moveFolder,
   moveMapToFolder,
   permanentlyDeleteMap,
@@ -1884,9 +1885,13 @@ export function App() {
             if (!authToken) return;
             setDriveSyncState('syncing');
             try {
+              const remote = await pullWorkspaceFromDrive(authToken);
+              const merged = remote
+                ? mergeWorkspaces(workspace, remote)
+                : workspace;
               const synced = await pushWorkspaceToDrive(
                 authToken,
-                workspace,
+                merged,
                 APP_VERSION,
                 activeMapId,
               );
