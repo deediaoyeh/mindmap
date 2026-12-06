@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { Sheet } from '../core/types';
 
-export type EditorDisplayMode = 'mindmap' | 'outliner';
+export type EditorDisplayMode = 'mindmap' | 'reader' | 'outliner';
 
 const ZOOM_PRESETS = [20, 50, 80, 100, 120, 150, 200, 300, 400, 500];
 
@@ -19,7 +19,7 @@ interface BottomStatusBarProps {
   onCopySheetLink: (index: number) => void;
   onSetZoomPercent: (percent: number) => void;
   onFitMap: () => void;
-  onToggleDisplayMode: () => void;
+  onChangeDisplayMode: (mode: EditorDisplayMode) => void;
 }
 
 export const BottomStatusBar: React.FC<BottomStatusBarProps> = ({
@@ -36,7 +36,7 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = ({
   onCopySheetLink,
   onSetZoomPercent,
   onFitMap,
-  onToggleDisplayMode,
+  onChangeDisplayMode,
 }) => {
   const [sheetMenuIdx, setSheetMenuIdx] = useState<number | null>(null);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
@@ -216,18 +216,32 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = ({
           </>
         )}
 
-        <button
-          type="button"
-          className="mode-switch-btn"
-          onClick={onToggleDisplayMode}
-          data-tooltip={
-            displayMode === 'mindmap'
-              ? '切換為大綱模式 (Outliner)'
-              : '切換回心智圖模式 (Mindmap)'
-          }
-        >
-          {displayMode === 'mindmap' ? 'Outliner' : 'Mindmap'}
-        </button>
+        <div className="display-mode-seg" role="tablist" aria-label="檢視模式切換">
+          <button
+            type="button"
+            className={`mode-switch-btn ${displayMode === 'reader' ? 'active' : ''}`}
+            onClick={() => onChangeDisplayMode('reader')}
+            data-tooltip="直式手機閱讀模式 (Portrait Reader)"
+          >
+            📱 直式閱讀
+          </button>
+          <button
+            type="button"
+            className={`mode-switch-btn ${displayMode === 'mindmap' ? 'active' : ''}`}
+            onClick={() => onChangeDisplayMode('mindmap')}
+            data-tooltip="心智圖畫布模式 (Mindmap)"
+          >
+            🗺 心智圖
+          </button>
+          <button
+            type="button"
+            className={`mode-switch-btn ${displayMode === 'outliner' ? 'active' : ''}`}
+            onClick={() => onChangeDisplayMode('outliner')}
+            data-tooltip="大綱編輯模式 (Outliner)"
+          >
+            ≣ 大綱
+          </button>
+        </div>
       </div>
     </footer>
   );

@@ -19,9 +19,8 @@ interface ShareModalProps {
   onExportPng: () => void;
   onExportSvg: () => void;
   onExportMarkdown: () => void;
-  onExportNotebookLM: () => void;
   onPrintPdf: () => void;
-  onOpenCloudAI: () => void;
+  onOpenCloudSync: () => void;
   onCopyMarkdownOutline: () => Promise<void>;
   onPreviewSharedUrl: (url: string) => void;
 }
@@ -35,9 +34,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onExportPng,
   onExportSvg,
   onExportMarkdown,
-  onExportNotebookLM,
   onPrintPdf,
-  onOpenCloudAI,
+  onOpenCloudSync,
   onCopyMarkdownOutline,
   onPreviewSharedUrl,
 }) => {
@@ -200,17 +198,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 <span className="export-icon">📝</span>
                 <span>Markdown (.md)</span>
               </button>
-              <button
-                type="button"
-                className="export-card"
-                onClick={() => {
-                  onExportNotebookLM();
-                  onClose();
-                }}
-              >
-                <span className="export-icon">📓</span>
-                <span>NotebookLM (.md)</span>
-              </button>
             </div>
           ) : (
             <div className="modal-section">
@@ -317,10 +304,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   className="toolbar-btn"
                   onClick={() => {
                     onClose();
-                    onOpenCloudAI();
+                    onOpenCloudSync();
                   }}
                 >
-                  ☁️ Google Drive / Gemini
+                  ☁️ Google Drive 雲端硬碟
                 </button>
               </div>
             </div>

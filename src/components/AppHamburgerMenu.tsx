@@ -29,11 +29,10 @@ interface AppHamburgerMenuProps {
   onShowBranchOnly: () => void;
   onToggleCenterToolbar: () => void;
   // Cloud / Export / Other
-  onOpenCloudAI: () => void;
+  onOpenCloudSync: () => void;
   onExportPng: () => void;
   onExportSvg: () => void;
   onExportMarkdown: () => void;
-  onExportNotebookLM: () => void;
   onOpenShortcuts: () => void;
   onPrint: () => void;
 }
@@ -65,11 +64,10 @@ export const AppHamburgerMenu: React.FC<AppHamburgerMenuProps> = ({
   onFitMap,
   onShowBranchOnly,
   onToggleCenterToolbar,
-  onOpenCloudAI,
+  onOpenCloudSync,
   onExportPng,
   onExportSvg,
   onExportMarkdown,
-  onExportNotebookLM,
   onOpenShortcuts,
   onPrint,
 }) => {
@@ -240,9 +238,9 @@ export const AppHamburgerMenu: React.FC<AppHamburgerMenuProps> = ({
         type="button"
         className="context-item"
         onMouseEnter={() => setSubMenu(null)}
-        onClick={() => run(onOpenCloudAI)}
+        onClick={() => run(onOpenCloudSync)}
       >
-        <span>☁️ Drive / Gemini / NotebookLM</span>
+        <span>☁️ Google Drive 雲端硬碟</span>
       </button>
 
       {/* Export As */}
@@ -268,9 +266,6 @@ export const AppHamburgerMenu: React.FC<AppHamburgerMenuProps> = ({
             </button>
             <button type="button" className="context-item" onClick={() => run(onExportMarkdown)}>
               <span>Markdown (.md)</span>
-            </button>
-            <button type="button" className="context-item" onClick={() => run(onExportNotebookLM)}>
-              <span>NotebookLM 來源 (.md)</span>
             </button>
             <button type="button" className="context-item" onClick={() => run(onDownloadXMind)}>
               <span>XMind (.xmind)</span>

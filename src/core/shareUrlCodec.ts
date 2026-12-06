@@ -1,7 +1,6 @@
 import type { Sheet, Topic } from './types';
 
-export const PUBLIC_ONLINE_SHARE_BASE =
-  'https://deediaoyeh.github.io/mindmap-pro/';
+export const PUBLIC_ONLINE_SHARE_BASE = 'https://deediao.tw/mindmap/';
 
 export interface ShareSettings {
   allowEdit: boolean;

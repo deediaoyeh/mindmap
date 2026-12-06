@@ -80,10 +80,10 @@ describe('shareUrlCodec', () => {
     expect(
       resolveShareBaseUrl({
         protocol: 'https:',
-        hostname: 'deediaoyeh.github.io',
-        origin: 'https://deediaoyeh.github.io',
-        pathname: '/mindmap-pro/',
+        hostname: 'deediao.tw',
+        origin: 'https://deediao.tw',
+        pathname: '/mindmap/',
       }),
-    ).toBe('https://deediaoyeh.github.io/mindmap-pro/');
+    ).toBe('https://deediao.tw/mindmap/');
   });
 });

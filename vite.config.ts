@@ -11,7 +11,7 @@ const PRODUCTION_CSP = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
   "frame-src 'self' data: blob: https://www.youtube.com https://www.youtube-nocookie.com https://accounts.google.com",
-  "connect-src 'self' data: blob: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com",
+  "connect-src 'self' data: blob: https://www.googleapis.com https://accounts.google.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -31,6 +31,10 @@ function readCurrentAppVersion(): string {
 
 export default defineConfig({
   base: './',
+  server: {
+    port: 5188,
+    host: true,
+  },
   plugins: [
     react(),
     {
@@ -52,7 +56,10 @@ export default defineConfig({
           type: 'asset',
           fileName: 'version.json',
           source: JSON.stringify(
-            { version: readCurrentAppVersion(), builtAt: new Date().toISOString() },
+            {
+              version: readCurrentAppVersion(),
+              builtAt: new Date().toISOString(),
+            },
             null,
             2,
           ),

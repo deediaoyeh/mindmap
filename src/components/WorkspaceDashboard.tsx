@@ -31,8 +31,6 @@ interface WorkspaceDashboardProps {
   onMoveToFolder: (mapId: string, folderId: string | null) => void;
   onExportWorkspaceBackup: () => void;
   onImportWorkspaceBackup: (jsonText: string) => void;
-  onOpenSecurity: () => void;
-  onLockWorkspace: () => void;
 }
 
 const MiniMapPreview: React.FC<{ rootTopic: Topic }> = React.memo(
@@ -108,10 +106,9 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   onMoveToFolder,
   onExportWorkspaceBackup,
   onImportWorkspaceBackup,
-  onOpenSecurity,
-  onLockWorkspace,
 }) => {
   const wsInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [section, setSection] = useState<DashboardSection>('all');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -227,10 +224,16 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
 
   return (
     <div className="dashboard-shell">
+      {mobileNavOpen && (
+        <div
+          className="dashboard-drawer-backdrop"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
       {/* Left Sidebar */}
-      <aside className="dashboard-sidebar">
+      <aside className={`dashboard-sidebar ${mobileNavOpen ? 'is-open' : ''}`}>
         <div className="sidebar-brand">
-          <div className="sidebar-brand-title">My Works</div>
+          <div className="sidebar-brand-title">XMind Works</div>
           <span className="version-badge dark">{APP_VERSION}</span>
         </div>
 
@@ -329,32 +332,21 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           <button
             type="button"
             className="sidebar-action-btn"
-            onClick={onOpenIntegrations}
+            onClick={() => {
+              setMobileNavOpen(false);
+              onOpenIntegrations();
+            }}
           >
-            ☁️ Drive 雲端同步 / AI
-          </button>
-          <button
-            type="button"
-            className="sidebar-action-btn"
-            onClick={onOpenSecurity}
-          >
-            🛡 安全規範與雙重驗證
-          </button>
-          <button
-            type="button"
-            className="sidebar-action-btn"
-            onClick={onLockWorkspace}
-          >
-            🔒 鎖定工作區並登出
+            ☁️ Google Drive 雲端硬碟
           </button>
           <a
             className="sidebar-action-btn"
             style={{ textAlign: 'center', textDecoration: 'none' }}
-            href="https://deediaoyeh.github.io/mindmap-pro/"
+            href="https://deediao.tw/mindmap/"
             target="_blank"
             rel="noreferrer"
           >
-            🌐 開啟 GitHub 線上版 ↗
+            🌐 遠端網頁版 (deediao.tw/mindmap) ↗
           </a>
         </div>
       </aside>
@@ -363,6 +355,14 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       <main className="dashboard-main">
         <header className="dashboard-header">
           <div className="dashboard-title-row">
+            <button
+              type="button"
+              className="mobile-drawer-btn"
+              aria-label="開啟工作區選單"
+              onClick={() => setMobileNavOpen((v) => !v)}
+            >
+              ☰
+            </button>
             {section === 'all' ? (
               <nav className="breadcrumbs" aria-label="資料夾路徑">
                 <button

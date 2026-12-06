@@ -200,6 +200,17 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
     vx: number;
     vy: number;
   } | null>(null);
+  const touchPointsRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map(),
+  );
+  const pinchRef = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    scale: number;
+    vx: number;
+    vy: number;
+  } | null>(null);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -266,14 +277,45 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
     };
   }, []);
 
+  const beginPinchIfTwoTouches = () => {
+    if (touchPointsRef.current.size !== 2 || !svgRef.current) return false;
+    const pts = Array.from(touchPointsRef.current.values());
+    const rect = svgRef.current.getBoundingClientRect();
+    const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+    const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+    const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+    pinchRef.current = {
+      dist,
+      midX,
+      midY,
+      scale: viewport.scale,
+      vx: viewport.x,
+      vy: viewport.y,
+    };
+    setIsPanning(false);
+    setMarquee(null);
+    setDragState(null);
+    return true;
+  };
+
   const handleBackgroundPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch') {
+      touchPointsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (beginPinchIfTwoTouches()) return;
+    }
+
     if (e.target !== svgRef.current) return;
     if (editingId) {
       onCommitEdit(editingId, draftTitle);
     }
 
-    // Space+Left, Middle-click, or Right-click on background pans the canvas.
-    if (spacePressed || e.button === 1 || e.button === 2) {
+    // Touch single-finger drag, Space+Left, Middle-click, or Right-click on background pans the canvas.
+    if (
+      e.pointerType === 'touch' ||
+      spacePressed ||
+      e.button === 1 ||
+      e.button === 2
+    ) {
       setIsPanning(true);
       panOriginRef.current = {
         x: e.clientX,
@@ -285,7 +327,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
       return;
     }
 
-    // Left-click drag on empty space starts marquee box-selection.
+    // Desktop Left-click drag on empty space starts marquee box-selection.
     if (e.button === 0) {
       const pt = clientToCanvas(e.clientX, e.clientY);
       setMarquee({
@@ -303,6 +345,13 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
     e: React.PointerEvent<SVGGElement>,
     node: PositionedNode,
   ) => {
+    if (e.pointerType === 'touch') {
+      touchPointsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (beginPinchIfTwoTouches()) {
+        e.stopPropagation();
+        return;
+      }
+    }
     if (e.button !== 0 || editingId === node.topic.id) return;
     e.stopPropagation();
 
@@ -326,6 +375,36 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch' && touchPointsRef.current.has(e.pointerId)) {
+      touchPointsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (
+        touchPointsRef.current.size === 2 &&
+        pinchRef.current &&
+        svgRef.current
+      ) {
+        const pts = Array.from(touchPointsRef.current.values());
+        const rect = svgRef.current.getBoundingClientRect();
+        const newDist = Math.max(
+          10,
+          Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+        );
+        const newMidX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const newMidY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        const p = pinchRef.current;
+        const nextScale = Math.min(
+          5.0,
+          Math.max(0.2, p.scale * (newDist / p.dist)),
+        );
+        const ratio = nextScale / p.scale;
+        onViewportChange({
+          scale: nextScale,
+          x: newMidX - (p.midX - p.vx) * ratio,
+          y: newMidY - (p.midY - p.vy) * ratio,
+        });
+        return;
+      }
+    }
+
     if (isPanning && panOriginRef.current) {
       const dx = e.clientX - panOriginRef.current.x;
       const dy = e.clientY - panOriginRef.current.y;
@@ -379,7 +458,13 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
     );
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch') {
+      touchPointsRef.current.delete(e.pointerId);
+      if (touchPointsRef.current.size < 2) {
+        pinchRef.current = null;
+      }
+    }
     if (isPanning) {
       setIsPanning(false);
       panOriginRef.current = null;
@@ -513,6 +598,7 @@ export const MindMapCanvas: React.FC<MindMapCanvasProps> = ({
       onPointerDown={handleBackgroundPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onWheel={handleWheel}
       onDragOver={(e) => {
         if (!onExternalDrop) return;

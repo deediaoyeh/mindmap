@@ -13,14 +13,11 @@ import { MindMapCanvas, type Viewport } from './components/MindMapCanvas';
 import { NodeContextMenu } from './components/NodeContextMenu';
 import { NoteEditorModal } from './components/NoteEditorModal';
 import { OutlinerView } from './components/OutlinerView';
+import { PortraitReaderView } from './components/PortraitReaderView';
 import {
   RightSidePanels,
   type RightPanelMode,
 } from './components/RightSidePanels';
-import {
-  SecurityGateOverlay,
-  SecuritySettingsModal,
-} from './components/SecurityGate';
 import {
   GanttDrawer,
   PitchOverlay,
@@ -105,25 +102,21 @@ import {
   uploadAttachmentToGoogleDrive,
 } from './integrations/googleDrive';
 import {
-  expandTopicWithGemini,
-  getSavedGeminiApiKey,
-} from './integrations/geminiNotebook';
-import {
   openLocalXMindWithPicker,
   saveAsLocalXMindFile,
   supportsNativeFilePicker,
   writeBlobToHandle,
   type LocalFileHandleLike,
 } from './integrations/localFile';
-import {
-  isCloudEnvironment,
-  logoutStudioSession,
-  readValidSession,
-  shouldRequireWorkspaceAuth,
-  touchSessionActivity,
-  type StudioSession,
-} from './security/studioAuth';
 import { APP_VERSION } from './version';
+
+function isPortraitMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.innerWidth <= 768 ||
+    (window.innerHeight > window.innerWidth && window.innerWidth <= 960)
+  );
+}
 
 function getInitialViewport(): Viewport {
   if (typeof window === 'undefined') {
@@ -217,7 +210,12 @@ export function App() {
   const [clipboardTopic, setClipboardTopic] = useState<Topic | null>(null);
   const [focusBranchId, setFocusBranchId] = useState<string | null>(null);
   const [activeSheetIndex, setActiveSheetIndex] = useState<number>(0);
-  const [displayMode, setDisplayMode] = useState<EditorDisplayMode>('mindmap');
+  const [displayMode, setDisplayMode] = useState<EditorDisplayMode>(() =>
+    isPortraitMobileViewport() ? 'reader' : 'mindmap',
+  );
+  const [sharedViewMode, setSharedViewMode] = useState<'reader' | 'mindmap'>(
+    () => (isPortraitMobileViewport() ? 'reader' : 'mindmap'),
+  );
   const [rightPanel, setRightPanel] = useState<RightPanelMode>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [ganttOpen, setGanttOpen] = useState(false);
@@ -227,25 +225,18 @@ export function App() {
   const [shareUnlocked, setShareUnlocked] = useState(false);
   const [sharePwInput, setSharePwInput] = useState('');
   const [sharedSheetIdx, setSharedSheetIdx] = useState(0);
-  const [authSession, setAuthSession] = useState<StudioSession | null>(() =>
-    readValidSession(),
-  );
-  const [manualLocked, setManualLocked] = useState(false);
-  const [securityOpen, setSecurityOpen] = useState(false);
   const [noteEditorTarget, setNoteEditorTarget] = useState<{
     nodeId: string;
     readOnly?: boolean;
   } | null>(null);
 
-  const handleLockWorkspace = useCallback(() => {
-    logoutStudioSession();
-    setAuthSession(null);
-    setManualLocked(true);
-  }, []);
-
-  // Auto-detect newly deployed GitHub Pages version on tab focus so browser never stays on stale cached build.
+  // Auto-detect newly deployed version on remote web host so tabs stay up to date.
   useEffect(() => {
-    if (!isCloudEnvironment()) return;
+    if (typeof window === 'undefined') return;
+    const host = window.location.hostname;
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+      return;
+    }
     const checkLatestVersion = async () => {
       try {
         const resp = await fetch(`./version.json?t=${Date.now()}`, {
@@ -267,35 +258,6 @@ export function App() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, []);
-
-  // Periodic 2FA session validity & idle timeout enforcement (2-hour lifetime & idle lock).
-  useEffect(() => {
-    if (!authSession) return;
-    let lastTouch = Date.now();
-    const onActivity = () => {
-      const now = Date.now();
-      if (now - lastTouch > 30_000) {
-        lastTouch = now;
-        const refreshed = touchSessionActivity(now);
-        if (!refreshed) {
-          setAuthSession(null);
-        }
-      }
-    };
-    const timer = window.setInterval(() => {
-      const valid = readValidSession();
-      if (!valid) {
-        setAuthSession(null);
-      }
-    }, 30_000);
-    window.addEventListener('pointerdown', onActivity);
-    window.addEventListener('keydown', onActivity);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('pointerdown', onActivity);
-      window.removeEventListener('keydown', onActivity);
-    };
-  }, [authSession]);
 
   // Detect `#share=...` URL hash on initial load and hashchange so shared links open in Viewer Mode!
   useEffect(() => {
@@ -429,7 +391,7 @@ export function App() {
       setEditingId(null);
       setLocalFileHandle(null);
       setLocalSaveState('idle');
-      setDisplayMode('mindmap');
+      setDisplayMode(isPortraitMobileViewport() ? 'reader' : 'mindmap');
       setViewport(getInitialViewport());
       setActiveMapId(mapId);
     },
@@ -449,7 +411,7 @@ export function App() {
       setSelectedId('root');
       setSelectedIds(['root']);
       setEditingId(null);
-      setDisplayMode('mindmap');
+      setDisplayMode(isPortraitMobileViewport() ? 'reader' : 'mindmap');
       setViewport(getInitialViewport());
       setActiveMapId(item.id);
     },
@@ -1246,19 +1208,6 @@ export function App() {
     [activeMap],
   );
 
-  const handleAddGeminiSubtopics = useCallback(
-    (titles: string[]) => {
-      commitSheet((prev) => {
-        let root = prev.rootTopic;
-        for (const title of titles) {
-          root = addChildTopic(root, selectedId, title).root;
-        }
-        return { ...prev, rootTopic: root };
-      });
-    },
-    [commitSheet, selectedId],
-  );
-
   const handleCopySelected = useCallback(() => {
     const target = findTopic(sheet.rootTopic, selectedId);
     if (target) setClipboardTopic(cloneTopicWithNewIds(target, false));
@@ -1338,53 +1287,6 @@ export function App() {
     [sheet.rootTopic, activeMap?.folderId],
   );
 
-  const runGeminiPreset = useCallback(
-    async (id: string, mode: 'ideas' | 'breakdown' | 'explain') => {
-      const apiKey = getSavedGeminiApiKey();
-      if (!apiKey) {
-        setModalOpen(true);
-        return;
-      }
-      const target = findTopic(sheet.rootTopic, id);
-      if (!target) return;
-      const prefix =
-        mode === 'breakdown'
-          ? '請拆解成具體執行步驟：'
-          : mode === 'explain'
-            ? '請用繁體中文簡潔說明核心概念與重點：'
-            : '';
-      try {
-        const items = await expandTopicWithGemini(
-          apiKey,
-          `${prefix}${target.title}`,
-          [],
-        );
-        if (mode === 'explain') {
-          commitSheet((prev) => ({
-            ...prev,
-            rootTopic: updateTopicMeta(prev.rootTopic, id, {
-              notes: { plain: { content: items.join('；') } },
-            }),
-          }));
-        } else {
-          commitSheet((prev) => {
-            let root = prev.rootTopic;
-            for (const title of items) {
-              root = addChildTopic(root, id, title).root;
-            }
-            return { ...prev, rootTopic: root };
-          });
-        }
-      } catch (err) {
-        window.alert(err instanceof Error ? err.message : 'Gemini 呼叫失敗');
-      }
-    },
-    [sheet.rootTopic, commitSheet],
-  );
-
-  const isWorkspaceLocked =
-    manualLocked || (shouldRequireWorkspaceAuth() && !authSession);
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const targetEl = e.target as HTMLElement | null;
@@ -1397,15 +1299,14 @@ export function App() {
       );
       if (
         inEditableElement ||
-        isWorkspaceLocked ||
         Boolean(sharedPkg) ||
         !activeMapId ||
+        displayMode !== 'mindmap' ||
         editingId ||
         modalOpen ||
         shareOpen ||
         tutorialOpen ||
         pitchOpen ||
-        securityOpen ||
         Boolean(noteEditorTarget) ||
         renamingTitle ||
         searchOpen ||
@@ -1533,14 +1434,13 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeMapId,
-    isWorkspaceLocked,
+    displayMode,
     sharedPkg,
     editingId,
     modalOpen,
     shareOpen,
     tutorialOpen,
     pitchOpen,
-    securityOpen,
     noteEditorTarget,
     renamingTitle,
     searchOpen,
@@ -1555,8 +1455,6 @@ export function App() {
   ]);
 
   const currentDirection = sheet.rootTopic.structureClass ?? 'map';
-  const selectedTopicTitle =
-    findTopic(sheet.rootTopic, selectedId)?.title ?? sheet.rootTopic.title;
   const savedTimeText = new Date(savedAt).toLocaleTimeString('zh-TW', {
     hour12: false,
   });
@@ -1731,47 +1629,68 @@ export function App() {
         </header>
 
         <main className="canvas-container">
-          <MindMapCanvas
-            svgElementRef={canvasSvgRef}
-            rootTopic={curSharedSheet.rootTopic}
-            layout={sharedLayout}
-            selectedId={selectedId}
-            selectedIds={[selectedId]}
-            editingId={null}
-            viewport={viewport}
-            onViewportChange={setViewport}
-            onSelect={(id) => setSelectedId(id)}
-            onSelectMany={() => {}}
-            onStartEdit={() => {}}
-            onCommitEdit={() => {}}
-            onCancelEdit={() => {}}
-            onToggleCollapse={(id) => {
-              setSharedPkg((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      sheets: prev.sheets.map((s, idx) =>
-                        idx === sharedSheetIdx
-                          ? { ...s, rootTopic: toggleCollapse(s.rootTopic, id) }
-                          : s,
-                      ),
-                    }
-                  : null,
-              );
-            }}
-            onToggleTodo={() => {}}
-            onMoveTopics={() => {}}
-            onNodeContextMenu={() => {}}
-            onOpenImagePreview={(title, dataUrl) =>
-              setViewerTarget({ kind: 'image', title, dataUrl })
-            }
-            onOpenAttachmentPreview={(attachment) =>
-              setViewerTarget({ kind: 'attachment', attachment })
-            }
-            onOpenNoteEditor={(id) =>
-              setNoteEditorTarget({ nodeId: id, readOnly: true })
-            }
-          />
+          {sharedViewMode === 'reader' ? (
+            <PortraitReaderView
+              rootTopic={curSharedSheet.rootTopic}
+              readOnly
+              onToggleCollapse={() => {}}
+              onOpenImagePreview={(title, dataUrl) =>
+                setViewerTarget({ kind: 'image', title, dataUrl })
+              }
+              onOpenAttachmentPreview={(attachment) =>
+                setViewerTarget({ kind: 'attachment', attachment })
+              }
+              onOpenNoteEditor={(id) =>
+                setNoteEditorTarget({ nodeId: id, readOnly: true })
+              }
+              onSwitchToCanvas={() => setSharedViewMode('mindmap')}
+            />
+          ) : (
+            <MindMapCanvas
+              svgElementRef={canvasSvgRef}
+              rootTopic={curSharedSheet.rootTopic}
+              layout={sharedLayout}
+              selectedId={selectedId}
+              selectedIds={[selectedId]}
+              editingId={null}
+              viewport={viewport}
+              onViewportChange={setViewport}
+              onSelect={(id) => setSelectedId(id)}
+              onSelectMany={() => {}}
+              onStartEdit={() => {}}
+              onCommitEdit={() => {}}
+              onCancelEdit={() => {}}
+              onToggleCollapse={(id) => {
+                setSharedPkg((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        sheets: prev.sheets.map((s, idx) =>
+                          idx === sharedSheetIdx
+                            ? {
+                                ...s,
+                                rootTopic: toggleCollapse(s.rootTopic, id),
+                              }
+                            : s,
+                        ),
+                      }
+                    : null,
+                );
+              }}
+              onToggleTodo={() => {}}
+              onMoveTopics={() => {}}
+              onNodeContextMenu={() => {}}
+              onOpenImagePreview={(title, dataUrl) =>
+                setViewerTarget({ kind: 'image', title, dataUrl })
+              }
+              onOpenAttachmentPreview={(attachment) =>
+                setViewerTarget({ kind: 'attachment', attachment })
+              }
+              onOpenNoteEditor={(id) =>
+                setNoteEditorTarget({ nodeId: id, readOnly: true })
+              }
+            />
+          )}
         </main>
 
         <footer className="bottom-status-bar">
@@ -1787,13 +1706,31 @@ export function App() {
             ))}
           </div>
           <div className="status-right-group">
-            <button
-              type="button"
-              className="zoom-preset-btn"
-              onClick={handleCenter}
-            >
-              {Math.round(viewport.scale * 100)}%（置中）
-            </button>
+            {sharedViewMode === 'mindmap' && (
+              <button
+                type="button"
+                className="zoom-preset-btn"
+                onClick={handleFitMap}
+              >
+                {Math.round(viewport.scale * 100)}%（適應畫面）
+              </button>
+            )}
+            <div className="display-mode-seg">
+              <button
+                type="button"
+                className={`mode-switch-btn ${sharedViewMode === 'reader' ? 'active' : ''}`}
+                onClick={() => setSharedViewMode('reader')}
+              >
+                📱 直式閱讀
+              </button>
+              <button
+                type="button"
+                className={`mode-switch-btn ${sharedViewMode === 'mindmap' ? 'active' : ''}`}
+                onClick={() => setSharedViewMode('mindmap')}
+              >
+                🗺 心智圖
+              </button>
+            </div>
           </div>
         </footer>
 
@@ -1823,18 +1760,6 @@ export function App() {
           />
         )}
       </div>
-    );
-  }
-
-  // Cloud Security Gate (Fail-Closed on public online version before exposing workspace/editor)
-  if (isWorkspaceLocked) {
-    return (
-      <SecurityGateOverlay
-        onAuthenticated={(sess) => {
-          setAuthSession(sess);
-          setManualLocked(false);
-        }}
-      />
     );
   }
 
@@ -1907,8 +1832,6 @@ export function App() {
               window.alert('無法解析工作區 JSON 檔案');
             }
           }}
-          onOpenSecurity={() => setSecurityOpen(true)}
-          onLockWorkspace={handleLockWorkspace}
         />
       ) : (
         <div
@@ -1971,7 +1894,7 @@ export function App() {
                   onToggleCenterToolbar={() =>
                     setShowCenterToolbar((v) => !v)
                   }
-                  onOpenCloudAI={() => setModalOpen(true)}
+                  onOpenCloudSync={() => setModalOpen(true)}
                   onExportPng={() =>
                     exportCanvasToPng(canvasSvgRef.current, layout, sheet.title)
                   }
@@ -1983,15 +1906,6 @@ export function App() {
                     downloadBlob(
                       new Blob([md], { type: 'text/markdown;charset=utf-8' }),
                       `${sheet.title}.md`,
-                    );
-                  }}
-                  onExportNotebookLM={() => {
-                    const md = exportSheetToMarkdown(sheet, {
-                      forNotebookLM: true,
-                    });
-                    downloadBlob(
-                      new Blob([md], { type: 'text/markdown;charset=utf-8' }),
-                      `${sheet.title}-NotebookLM.md`,
                     );
                   }}
                   onOpenShortcuts={() => setTutorialOpen(true)}
@@ -2313,18 +2227,6 @@ export function App() {
                       <span>√x</span>
                       <span>Equation（數學公式）</span>
                     </button>
-                    <div className="popover-divider" />
-                    <button
-                      type="button"
-                      className="popover-item"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        setModalOpen(true);
-                      }}
-                    >
-                      <span>✨</span>
-                      <span>Gemini AI 延伸子主題</span>
-                    </button>
                   </div>
                 )}
               </div>
@@ -2398,22 +2300,6 @@ export function App() {
               >
                 ◫
               </button>
-              <button
-                type="button"
-                className="pill-btn"
-                onClick={() => setSecurityOpen(true)}
-                data-tooltip="安全規範與雙重驗證設定"
-              >
-                🛡
-              </button>
-              <button
-                type="button"
-                className="pill-btn"
-                onClick={handleLockWorkspace}
-                data-tooltip="鎖定工作區並登出"
-              >
-                🔒
-              </button>
             </div>
           </header>
 
@@ -2449,6 +2335,34 @@ export function App() {
                 onOpenNoteEditor={(id) =>
                   setNoteEditorTarget({ nodeId: id, readOnly: false })
                 }
+              />
+            ) : displayMode === 'reader' ? (
+              <PortraitReaderView
+                rootTopic={sheet.rootTopic}
+                onToggleCollapse={handleToggleCollapse}
+                onToggleTodo={handleToggleTodo}
+                onAddChild={(parentId) => {
+                  let newId = '';
+                  commitSheet((prev) => {
+                    const res = addChildTopic(prev.rootTopic, parentId);
+                    newId = res.newTopicId;
+                    return { ...prev, rootTopic: res.root };
+                  });
+                  if (newId) {
+                    setSelectedId(newId);
+                    setSelectedIds([newId]);
+                  }
+                }}
+                onOpenImagePreview={(title, dataUrl) =>
+                  setViewerTarget({ kind: 'image', title, dataUrl })
+                }
+                onOpenAttachmentPreview={(attachment) =>
+                  setViewerTarget({ kind: 'attachment', attachment })
+                }
+                onOpenNoteEditor={(id) =>
+                  setNoteEditorTarget({ nodeId: id, readOnly: false })
+                }
+                onSwitchToCanvas={() => setDisplayMode('mindmap')}
               />
             ) : (
               <OutlinerView
@@ -2600,13 +2514,6 @@ export function App() {
                 onInsertImage={() => imageInputRef.current?.click()}
                 onInsertYouTube={handleInsertYouTube}
                 onInsertEquation={handleInsertEquation}
-                onGrowIdeas={() => runGeminiPreset(contextMenu.nodeId, 'ideas')}
-                onWorkBreakdown={() =>
-                  runGeminiPreset(contextMenu.nodeId, 'breakdown')
-                }
-                onExplainTopic={() =>
-                  runGeminiPreset(contextMenu.nodeId, 'explain')
-                }
                 onCopy={handleCopySelected}
                 onCut={handleCutSelected}
                 onPaste={handlePasteAsChild}
@@ -2725,9 +2632,7 @@ export function App() {
               setViewport((v) => ({ ...v, scale: pct / 100 }))
             }
             onFitMap={handleFitMap}
-            onToggleDisplayMode={() =>
-              setDisplayMode((m) => (m === 'mindmap' ? 'outliner' : 'mindmap'))
-            }
+            onChangeDisplayMode={setDisplayMode}
           />
         </div>
       )}
@@ -2751,15 +2656,8 @@ export function App() {
             `${sheet.title}.md`,
           );
         }}
-        onExportNotebookLM={() => {
-          const md = exportSheetToMarkdown(sheet, { forNotebookLM: true });
-          downloadBlob(
-            new Blob([md], { type: 'text/markdown;charset=utf-8' }),
-            `${sheet.title}-NotebookLM.md`,
-          );
-        }}
         onPrintPdf={() => window.print()}
-        onOpenCloudAI={() => setModalOpen(true)}
+        onOpenCloudSync={() => setModalOpen(true)}
         onCopyMarkdownOutline={async () => {
           const md = exportSheetToMarkdown(sheet);
           await navigator.clipboard.writeText(md);
@@ -2790,7 +2688,6 @@ export function App() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         sheetTitle={sheet.title}
-        selectedTopicTitle={selectedTopicTitle}
         driveToken={driveToken}
         onDriveTokenChange={setDriveToken}
         autoSyncEnabled={autoSyncEnabled}
@@ -2832,22 +2729,6 @@ export function App() {
           const sheets = await importXMindSheetsFromBuffer(buf);
           openImportedSheets(sheets);
         }}
-        onExportNotebookLMMarkdown={() => {
-          const md = exportSheetToMarkdown(sheet, { forNotebookLM: true });
-          downloadBlob(
-            new Blob([md], { type: 'text/markdown;charset=utf-8' }),
-            `${sheet.title}-NotebookLM.md`,
-          );
-        }}
-        onCopyNotebookLMMarkdown={async () => {
-          const md = exportSheetToMarkdown(sheet, { forNotebookLM: true });
-          await navigator.clipboard.writeText(md);
-        }}
-        onImportMarkdownText={(md) => {
-          const imported = importMarkdownToSheet(md, 'NotebookLM 匯入');
-          openImportedSheets([imported]);
-        }}
-        onAddGeminiSubtopics={handleAddGeminiSubtopics}
       />
 
       <TutorialModal
@@ -2886,17 +2767,6 @@ export function App() {
           }}
         />
       )}
-
-      <SecuritySettingsModal
-        open={securityOpen}
-        session={authSession}
-        onClose={() => setSecurityOpen(false)}
-        onLockNow={handleLockWorkspace}
-        onSessionChange={(sess) => {
-          setAuthSession(sess);
-          setManualLocked(false);
-        }}
-      />
     </>
   );
 }

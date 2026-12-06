@@ -25,10 +25,6 @@ export interface NodeContextMenuProps {
   onInsertImage: () => void;
   onInsertYouTube: () => void;
   onInsertEquation: () => void;
-  // AI actions
-  onGrowIdeas: () => void;
-  onWorkBreakdown: () => void;
-  onExplainTopic: () => void;
   // Edit & structure actions
   onCopy: () => void;
   onCut: () => void;
@@ -65,9 +61,6 @@ export const NodeContextMenu: React.FC<NodeContextMenuProps> = ({
   onInsertImage,
   onInsertYouTube,
   onInsertEquation,
-  onGrowIdeas,
-  onWorkBreakdown,
-  onExplainTopic,
   onCopy,
   onCut,
   onPaste,
@@ -213,18 +206,6 @@ export const NodeContextMenu: React.FC<NodeContextMenuProps> = ({
           </div>
         )}
       </div>
-
-      <div className="context-divider" />
-
-      <button type="button" className="context-item" onClick={() => run(onGrowIdeas)}>
-        <span>✨ Grow Ideas（AI 延伸）</span>
-      </button>
-      <button type="button" className="context-item" onClick={() => run(onWorkBreakdown)}>
-        <span>📋 Work Breakdown（AI 拆解）</span>
-      </button>
-      <button type="button" className="context-item" onClick={() => run(onExplainTopic)}>
-        <span>🔎 Explain（AI 解釋）</span>
-      </button>
 
       <div className="context-divider" />
 
