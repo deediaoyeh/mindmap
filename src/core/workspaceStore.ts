@@ -26,6 +26,7 @@ export interface WorkspaceMapItem {
   updatedAt: number;
   lastOpenedAt: number;
   driveFileId?: string;
+  syncedUpdatedAt?: number;
   sheet: Sheet;
   sheets?: Sheet[];
   versions?: MapVersionSnapshot[];
@@ -56,7 +57,7 @@ export function createMapItemFromSheet(
   const sheets = extraSheets && extraSheets.length > 0 ? extraSheets : [sheet];
   return {
     id: sheet.id || createId(),
-    title: sheet.title || sheet.rootTopic.title || '未命名心智圖',
+    title: sheet.rootTopic.title || sheet.title || '未命名心智圖',
     folderId,
     starred: false,
     trashed: false,
@@ -320,7 +321,7 @@ export function setMapSheets(
       m.id === mapId
         ? {
             ...m,
-            title: sheets[0].title || sheets[0].rootTopic.title || m.title,
+            title: sheets[0].rootTopic.title || sheets[0].title || m.title,
             updatedAt: now,
             sheet: sheets[0],
             sheets,
@@ -417,6 +418,32 @@ export function saveMapVersion(
   };
 }
 
+export function recordAutoVersionIfChanged(
+  data: WorkspaceData,
+  mapId: string,
+  minIntervalMs = 3 * 60 * 1000,
+): WorkspaceData {
+  const target = data.maps.find((m) => m.id === mapId);
+  if (!target) return data;
+
+  const latest = target.versions?.[0];
+  const now = Date.now();
+  if (latest && now - latest.createdAt < minIntervalMs) {
+    return data;
+  }
+
+  const currentSheets = getMapSheets(target);
+  const currentSerialized = JSON.stringify(currentSheets);
+  if (latest && JSON.stringify(latest.sheets) === currentSerialized) {
+    return data;
+  }
+
+  const timeStr = new Date(now).toLocaleTimeString('zh-TW', {
+    hour12: false,
+  });
+  return saveMapVersion(data, mapId, `自動備份 ${timeStr}`);
+}
+
 export function restoreMapVersion(
   data: WorkspaceData,
   mapId: string,
@@ -447,8 +474,8 @@ export function restoreMapVersion(
         ? {
             ...m,
             title:
-              restoredSheets[0].title ||
               restoredSheets[0].rootTopic.title ||
+              restoredSheets[0].title ||
               m.title,
             updatedAt: now,
             sheet: restoredSheets[0],

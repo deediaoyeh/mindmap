@@ -11,6 +11,7 @@ import {
   moveFolder,
   moveMapToFolder,
   permanentlyDeleteMap,
+  recordAutoVersionIfChanged,
   restoreMapVersion,
   saveMapVersion,
   setMapTrashed,
@@ -102,7 +103,7 @@ describe('workspaceStore', () => {
 
     const restored = mergeWorkspaces(freshLocal, remote);
     expect(restored.folders.some((f) => f.name === '工作區')).toBe(true);
-    expect(restored.maps.some((m) => m.title === '雲端心智圖')).toBe(true);
+    expect(restored.maps.some((m) => m.id === customMap.id)).toBe(true);
 
     // Local deletes the map later -> local wins as exact snapshot (no resurrection)
     const localAfterDelete = {
@@ -138,5 +139,18 @@ describe('workspaceStore', () => {
 
     const afterDel = deleteMapVersion(restoredWs, mapId, v1Id!);
     expect(afterDel.maps[0].versions?.some((v) => v.id === v1Id)).toBe(false);
+  });
+
+  it('uses central rootTopic title as filename and records auto-versions on change', () => {
+    const ws = createInitialWorkspace();
+    expect(ws.maps[0].title).toBe(ws.maps[0].sheet.rootTopic.title);
+
+    const mapId = ws.maps[0].id;
+    const withAuto = recordAutoVersionIfChanged(ws, mapId, 0);
+    expect((withAuto.maps[0].versions ?? []).length).toBe(1);
+
+    // Calling again without changes skips duplicate snapshot
+    const noDup = recordAutoVersionIfChanged(withAuto, mapId, 0);
+    expect((noDup.maps[0].versions ?? []).length).toBe(1);
   });
 });

@@ -268,9 +268,15 @@ export async function pushWorkspaceToDrive(
   }));
 
   const mapsToUpload = workspace.maps.filter(
-    (m) => !m.trashed && (m.id === activeMapId || !m.driveFileId),
+    (m) =>
+      !m.trashed &&
+      (m.id === activeMapId ||
+        !m.driveFileId ||
+        !m.syncedUpdatedAt ||
+        m.updatedAt > m.syncedUpdatedAt),
   );
   const uploadedIds = new Map<string, string>();
+  const now = Date.now();
 
   for (const map of mapsToUpload) {
     const parentDriveId =
@@ -289,7 +295,13 @@ export async function pushWorkspaceToDrive(
   }
 
   const updatedMaps: WorkspaceMapItem[] = workspace.maps.map((m) =>
-    uploadedIds.has(m.id) ? { ...m, driveFileId: uploadedIds.get(m.id) } : m,
+    uploadedIds.has(m.id)
+      ? {
+          ...m,
+          driveFileId: uploadedIds.get(m.id),
+          syncedUpdatedAt: Math.max(m.updatedAt, now),
+        }
+      : m,
   );
 
   const nextWorkspace: WorkspaceData = {

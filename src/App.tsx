@@ -82,6 +82,7 @@ import {
   moveFolder,
   moveMapToFolder,
   permanentlyDeleteMap,
+  recordAutoVersionIfChanged,
   restoreMapVersion,
   saveMapVersion,
   saveWorkspace,
@@ -1865,10 +1866,13 @@ export function App() {
             if (!authToken) return;
             setDriveSyncState('syncing');
             try {
+              const withSnapshot = activeMapId
+                ? recordAutoVersionIfChanged(workspace, activeMapId, 0)
+                : workspace;
               const remote = await pullWorkspaceFromDrive(authToken);
               const merged = remote
-                ? mergeWorkspaces(workspace, remote)
-                : workspace;
+                ? mergeWorkspaces(withSnapshot, remote)
+                : withSnapshot;
               const synced = await pushWorkspaceToDrive(
                 authToken,
                 merged,
@@ -1994,7 +1998,14 @@ export function App() {
                   showCenterToolbar={showCenterToolbar}
                   localFileName={localFileHandle?.name}
                   onClose={() => setHamburgerOpen(false)}
-                  onBackToFiles={() => setActiveMapId(null)}
+                  onBackToFiles={() => {
+                    if (activeMapId) {
+                      setWorkspace((prev) =>
+                        recordAutoVersionIfChanged(prev, activeMapId),
+                      );
+                    }
+                    setActiveMapId(null);
+                  }}
                   onNewMap={() =>
                     handleCreateMap('map', activeMap.folderId ?? null)
                   }
