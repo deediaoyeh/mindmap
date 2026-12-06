@@ -20,7 +20,6 @@ interface ShareModalProps {
   onExportSvg: () => void;
   onExportMarkdown: () => void;
   onPrintPdf: () => void;
-  onOpenCloudSync: () => void;
   onCopyMarkdownOutline: () => Promise<void>;
   onPreviewSharedUrl: (url: string) => void;
 }
@@ -35,7 +34,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onExportSvg,
   onExportMarkdown,
   onPrintPdf,
-  onOpenCloudSync,
   onCopyMarkdownOutline,
   onPreviewSharedUrl,
 }) => {
@@ -298,16 +296,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   }}
                 >
                   {copiedMd ? '✓ 已複製大綱' : '複製大綱文字'}
-                </button>
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  onClick={() => {
-                    onClose();
-                    onOpenCloudSync();
-                  }}
-                >
-                  ☁️ Google Drive 雲端硬碟
                 </button>
               </div>
             </div>

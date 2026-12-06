@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import type { AuthenticatedUser } from '../core/auth';
 import { computeMindMapLayout } from '../core/layout';
 import type { LayoutDirection, Topic } from '../core/types';
 import {
@@ -18,10 +19,11 @@ interface DragPayload {
 
 interface WorkspaceDashboardProps {
   workspace: WorkspaceData;
+  authUser?: AuthenticatedUser | null;
+  onLogout?: () => void;
   onOpenMap: (mapId: string) => void;
   onCreateMap: (direction: LayoutDirection, folderId: string | null) => void;
   onImportClick: () => void;
-  onOpenIntegrations: () => void;
   onCreateFolder: (name: string, parentId: string | null) => void;
   onDeleteFolder: (folderId: string) => void;
   onMoveFolder: (folderId: string, targetParentId: string | null) => void;
@@ -93,10 +95,11 @@ const MiniMapPreview: React.FC<{ rootTopic: Topic }> = React.memo(
 
 export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   workspace,
+  authUser,
+  onLogout,
   onOpenMap,
   onCreateMap,
   onImportClick,
-  onOpenIntegrations,
   onCreateFolder,
   onDeleteFolder,
   onMoveFolder,
@@ -329,16 +332,20 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           >
             📥 載入同步工作區 (.json)
           </button>
-          <button
-            type="button"
-            className="sidebar-action-btn"
-            onClick={() => {
-              setMobileNavOpen(false);
-              onOpenIntegrations();
-            }}
-          >
-            ☁️ Google Drive 雲端硬碟
-          </button>
+          {authUser && onLogout && (
+            <div className="sidebar-auth-bar">
+              <span className="sidebar-auth-email" title={authUser.email}>
+                👤 {authUser.email}
+              </span>
+              <button
+                type="button"
+                className="sidebar-logout-btn"
+                onClick={onLogout}
+              >
+                登出
+              </button>
+            </div>
+          )}
           <a
             className="sidebar-action-btn"
             style={{ textAlign: 'center', textDecoration: 'none' }}

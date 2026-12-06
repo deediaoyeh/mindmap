@@ -28,8 +28,7 @@ interface AppHamburgerMenuProps {
   onFitMap: () => void;
   onShowBranchOnly: () => void;
   onToggleCenterToolbar: () => void;
-  // Cloud / Export / Other
-  onOpenCloudSync: () => void;
+  // Export / Other
   onExportPng: () => void;
   onExportSvg: () => void;
   onExportMarkdown: () => void;
@@ -64,7 +63,6 @@ export const AppHamburgerMenu: React.FC<AppHamburgerMenuProps> = ({
   onFitMap,
   onShowBranchOnly,
   onToggleCenterToolbar,
-  onOpenCloudSync,
   onExportPng,
   onExportSvg,
   onExportMarkdown,
@@ -233,15 +231,6 @@ export const AppHamburgerMenu: React.FC<AppHamburgerMenuProps> = ({
       </div>
 
       <div className="context-divider" />
-
-      <button
-        type="button"
-        className="context-item"
-        onMouseEnter={() => setSubMenu(null)}
-        onClick={() => run(onOpenCloudSync)}
-      >
-        <span>☁️ Google Drive 雲端硬碟</span>
-      </button>
 
       {/* Export As */}
       <div

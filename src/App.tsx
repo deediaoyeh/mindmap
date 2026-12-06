@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppHamburgerMenu } from './components/AppHamburgerMenu';
+import { AuthGate } from './components/AuthGate';
 import {
   BottomStatusBar,
   type EditorDisplayMode,
@@ -8,7 +9,6 @@ import {
   MediaViewerModal,
   type ViewerTarget,
 } from './components/MediaViewerModal';
-import { IntegrationsModal } from './components/IntegrationsModal';
 import { MindMapCanvas, type Viewport } from './components/MindMapCanvas';
 import { NodeContextMenu } from './components/NodeContextMenu';
 import { NoteEditorModal } from './components/NoteEditorModal';
@@ -92,15 +92,13 @@ import {
 } from './core/xmindCodec';
 import { extractYouTubeVideoId } from './core/youtube';
 import {
-  downloadDriveFileBuffer,
-  getDriveAutoSyncEnabled,
-  getSavedGoogleClientId,
-  pushWorkspaceToGoogleDrive,
-  requestDriveAccessToken,
-  saveXMindToGoogleDrive,
-  setDriveAutoSyncEnabled,
-  uploadAttachmentToGoogleDrive,
-} from './integrations/googleDrive';
+  clearStoredAuth,
+  getStoredAuthToken,
+  getStoredAuthUser,
+  isLocalHost,
+  isSecuritySessionValid,
+  type AuthenticatedUser,
+} from './core/auth';
 import {
   openLocalXMindWithPicker,
   saveAsLocalXMindFile,
@@ -174,16 +172,15 @@ export function App() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport>(getInitialViewport);
   const [savedAt, setSavedAt] = useState<number>(() => Date.now());
-  const [modalOpen, setModalOpen] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(getStoredAuthToken);
+  const [authUser, setAuthUser] = useState<AuthenticatedUser | null>(
+    getStoredAuthUser,
+  );
+  const [securityUnlocked, setSecurityUnlocked] = useState<boolean>(
+    () => isLocalHost() || isSecuritySessionValid(),
+  );
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'insert' | 'file' | null>(null);
-  const [driveToken, setDriveToken] = useState<string | null>(null);
-  const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(
-    getDriveAutoSyncEnabled,
-  );
-  const [driveSyncState, setDriveSyncState] = useState<
-    'idle' | 'syncing' | 'synced' | 'error'
-  >('idle');
   const [localFileHandle, setLocalFileHandle] =
     useState<LocalFileHandleLike | null>(null);
   const [localSaveState, setLocalSaveState] = useState<
@@ -309,47 +306,6 @@ export function App() {
       updateMapSheet(prev, activeMapId, sheet, activeSheetIndex),
     );
   }, [activeMapId, sheet, activeSheetIndex]);
-
-  // Debounced Google Drive auto-sync when enabled & signed in.
-  useEffect(() => {
-    if (!activeMapId || !autoSyncEnabled || !driveToken) return;
-    const targetMap = workspace.maps.find((m) => m.id === activeMapId);
-    if (!targetMap) return;
-
-    const timer = window.setTimeout(async () => {
-      setDriveSyncState('syncing');
-      try {
-        const blob = await exportSheetsToXMindBlob(
-          getMapSheets(targetMap),
-          APP_VERSION,
-        );
-        const saved = await saveXMindToGoogleDrive(
-          driveToken,
-          targetMap.title,
-          blob,
-          targetMap.driveFileId,
-        );
-        if (saved.id !== targetMap.driveFileId) {
-          setWorkspace((prev) => ({
-            ...prev,
-            maps: prev.maps.map((m) =>
-              m.id === activeMapId ? { ...m, driveFileId: saved.id } : m,
-            ),
-          }));
-        }
-        await pushWorkspaceToGoogleDrive(
-          driveToken,
-          JSON.stringify(workspace),
-        );
-        setDriveSyncState('synced');
-      } catch {
-        setDriveSyncState('error');
-      }
-    }, 1800);
-
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMapId, sheet, autoSyncEnabled, driveToken]);
 
   // Debounced auto-save to linked local disk .xmind file when opened/saved via native picker.
   useEffect(() => {
@@ -793,35 +749,6 @@ export function App() {
       const inlineDataUrl =
         file.size <= 8 * 1024 * 1024 ? await readAsDataUrl(file) : undefined;
 
-      // Non-image attachment: upload to Google Drive when available, else fallback to local dataUrl.
-      const savedClientId = getSavedGoogleClientId();
-      if (driveToken || savedClientId) {
-        try {
-          const token =
-            driveToken ?? (await requestDriveAccessToken(savedClientId));
-          if (!driveToken) setDriveToken(token);
-          const uploaded = await uploadAttachmentToGoogleDrive(token, file);
-          commitSheet((prev) => ({
-            ...prev,
-            rootTopic: updateTopicMeta(prev.rootTopic, targetId, {
-              attachment: {
-                name: file.name,
-                size: file.size,
-                mimeType: file.type || undefined,
-                dataUrl: inlineDataUrl,
-                driveFileId: uploaded.id,
-                driveUrl:
-                  uploaded.webViewLink ??
-                  `https://drive.google.com/file/d/${uploaded.id}/view`,
-              },
-            }),
-          }));
-          return;
-        } catch {
-          // Fallback to local embedded attachment if Drive auth/upload fails.
-        }
-      }
-
       const fallbackUrl = inlineDataUrl ?? (await readAsDataUrl(file));
       commitSheet((prev) => ({
         ...prev,
@@ -835,7 +762,7 @@ export function App() {
         }),
       }));
     },
-    [commitSheet, driveToken],
+    [commitSheet],
   );
 
   const handleExternalDrop = useCallback(
@@ -1303,7 +1230,6 @@ export function App() {
         !activeMapId ||
         displayMode !== 'mindmap' ||
         editingId ||
-        modalOpen ||
         shareOpen ||
         tutorialOpen ||
         pitchOpen ||
@@ -1437,7 +1363,6 @@ export function App() {
     displayMode,
     sharedPkg,
     editingId,
-    modalOpen,
     shareOpen,
     tutorialOpen,
     pitchOpen,
@@ -1763,6 +1688,26 @@ export function App() {
     );
   }
 
+  if (!authToken || !securityUnlocked) {
+    return (
+      <AuthGate
+        hasToken={Boolean(authToken)}
+        isUnlocked={securityUnlocked}
+        onAuthenticated={(token, user) => {
+          setAuthToken(token);
+          setAuthUser(user);
+        }}
+        onUnlocked={() => setSecurityUnlocked(true)}
+        onLogout={() => {
+          clearStoredAuth();
+          setAuthToken(null);
+          setAuthUser(null);
+          setSecurityUnlocked(isLocalHost());
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <input
@@ -1789,10 +1734,16 @@ export function App() {
       {!activeMap ? (
         <WorkspaceDashboard
           workspace={workspace}
+          authUser={authUser}
+          onLogout={() => {
+            clearStoredAuth();
+            setAuthToken(null);
+            setAuthUser(null);
+            setSecurityUnlocked(isLocalHost());
+          }}
           onOpenMap={openMapInEditor}
           onCreateMap={handleCreateMap}
           onImportClick={() => fileInputRef.current?.click()}
-          onOpenIntegrations={() => setModalOpen(true)}
           onCreateFolder={(name, parentId) =>
             setWorkspace((prev) => addFolder(prev, name, parentId).data)
           }
@@ -1894,7 +1845,6 @@ export function App() {
                   onToggleCenterToolbar={() =>
                     setShowCenterToolbar((v) => !v)
                   }
-                  onOpenCloudSync={() => setModalOpen(true)}
                   onExportPng={() =>
                     exportCanvasToPng(canvasSvgRef.current, layout, sheet.title)
                   }
@@ -1960,20 +1910,6 @@ export function App() {
                   }
                 >
                   {localSaveState === 'saving' ? '↻' : '💾'}
-                </span>
-              )}
-              {autoSyncEnabled && (
-                <span
-                  className="zen-sync-dot"
-                  data-tooltip={
-                    driveSyncState === 'syncing'
-                      ? 'Google Drive 同步中...'
-                      : driveSyncState === 'synced'
-                        ? 'Google Drive 已同步'
-                        : 'Google Drive 自動同步'
-                  }
-                >
-                  {driveSyncState === 'syncing' ? '↻' : '☁'}
                 </span>
               )}
             </div>
@@ -2657,7 +2593,6 @@ export function App() {
           );
         }}
         onPrintPdf={() => window.print()}
-        onOpenCloudSync={() => setModalOpen(true)}
         onCopyMarkdownOutline={async () => {
           const md = exportSheetToMarkdown(sheet);
           await navigator.clipboard.writeText(md);
@@ -2684,53 +2619,6 @@ export function App() {
         onClose={() => setPitchOpen(false)}
       />
 
-      <IntegrationsModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        sheetTitle={sheet.title}
-        driveToken={driveToken}
-        onDriveTokenChange={setDriveToken}
-        autoSyncEnabled={autoSyncEnabled}
-        onAutoSyncChange={(enabled) => {
-          setAutoSyncEnabled(enabled);
-          setDriveAutoSyncEnabled(enabled);
-        }}
-        activeDriveFileId={activeMap?.driveFileId}
-        onDriveFileLinked={(fileId) => {
-          if (!activeMapId) return;
-          setWorkspace((prev) => ({
-            ...prev,
-            maps: prev.maps.map((m) =>
-              m.id === activeMapId ? { ...m, driveFileId: fileId } : m,
-            ),
-          }));
-        }}
-        workspaceJson={JSON.stringify(workspace)}
-        onRestoreWorkspaceJson={(jsonText) => {
-          try {
-            const parsed = JSON.parse(jsonText) as WorkspaceData;
-            if (Array.isArray(parsed.folders) && Array.isArray(parsed.maps)) {
-              setWorkspace(parsed);
-              if (activeMapId) {
-                const updatedMap = parsed.maps.find((m) => m.id === activeMapId);
-                if (updatedMap) {
-                  setHistory(createHistory(getMapSheets(updatedMap)[0]));
-                }
-              }
-            }
-          } catch {
-            window.alert('雲端工作區資料解析失敗');
-          }
-        }}
-        onExportXMindBlob={() =>
-          exportSheetsToXMindBlob(activeSheets, APP_VERSION)
-        }
-        onImportXMindBuffer={async (buf) => {
-          const sheets = await importXMindSheetsFromBuffer(buf);
-          openImportedSheets(sheets);
-        }}
-      />
-
       <TutorialModal
         open={tutorialOpen}
         onClose={() => setTutorialOpen(false)}
@@ -2739,11 +2627,6 @@ export function App() {
       <MediaViewerModal
         target={viewerTarget}
         onClose={() => setViewerTarget(null)}
-        onDownloadDriveFile={
-          driveToken
-            ? (fileId) => downloadDriveFileBuffer(driveToken, fileId)
-            : undefined
-        }
       />
 
       {noteEditorTarget && (
