@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import React, { useEffect, useState } from 'react';
 import {
   buildOtpAuthUri,
@@ -20,6 +21,7 @@ import {
   storeAuthUser,
   verifyGoogleAccessToken,
   verifySecurityCredentials,
+  verifyTotpCode,
   type AuthenticatedUser,
   type SecurityConfig,
 } from '../core/auth';
@@ -40,21 +42,28 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onUnlocked,
   onLogout,
 }) => {
-  const [clientId, setClientId] = useState(getSavedAuthClientId);
+  const [customClientId, setCustomClientId] = useState(() => {
+    const saved = getSavedAuthClientId();
+    return saved === DEFAULT_GOOGLE_CLIENT_ID ? '' : saved;
+  });
   const [showClientConfig, setShowClientConfig] = useState(false);
+  const [showClientIdText, setShowClientIdText] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 2FA Security Gate states (enforced on non-localhost, bypassed locally)
+  // 2FA Security Gate states (enforced on BOTH localhost and online)
   const [secConfig, setSecConfig] = useState<SecurityConfig | null>(() =>
     loadSecurityConfig(),
   );
   const [masterPassword, setMasterPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [secondFactor, setSecondFactor] = useState('');
   const [totpSecret, setTotpSecret] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-  const [setupConfirmed, setSetupConfirmed] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [lockout, setLockout] = useState(readLockoutState);
 
   useEffect(() => {
@@ -64,12 +73,23 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
   }, [hasToken, isUnlocked, secConfig, totpSecret]);
 
+  useEffect(() => {
+    if (!totpSecret || secConfig) return;
+    const uri = buildOtpAuthUri(totpSecret);
+    QRCode.toDataURL(uri, { width: 196, margin: 1 })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(''));
+  }, [totpSecret, secConfig]);
+
   const handleGoogleSignIn = async () => {
     setError(null);
     setLoading(true);
     try {
-      const activeClientId = clientId.trim() || DEFAULT_GOOGLE_CLIENT_ID;
-      saveAuthClientId(activeClientId);
+      const activeClientId =
+        customClientId.trim() || getSavedAuthClientId() || DEFAULT_GOOGLE_CLIENT_ID;
+      if (customClientId.trim()) {
+        saveAuthClientId(customClientId.trim());
+      }
       const { accessToken, expiresIn } = await requestGoogleLoginToken(
         activeClientId,
         'select_account',
@@ -85,23 +105,42 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
   };
 
+  const handleCopySecret = async () => {
+    if (!totpSecret) return;
+    await navigator.clipboard.writeText(totpSecret);
+    setCopiedSecret(true);
+    window.setTimeout(() => setCopiedSecret(false), 2000);
+  };
+
+  const handleCopyRecovery = async () => {
+    if (recoveryCodes.length === 0) return;
+    await navigator.clipboard.writeText(recoveryCodes.join('\n'));
+    setCopiedRecovery(true);
+    window.setTimeout(() => setCopiedRecovery(false), 2000);
+  };
+
   const handleSetupSecurity = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (masterPassword.length < 10) {
-      setError('主密碼長度至少需 10 個字元');
+    if (masterPassword.length < 8) {
+      setError('主管理密碼長度至少需 8 個字元');
       return;
     }
     if (masterPassword !== confirmPassword) {
-      setError('兩次輸入的主密碼不一致');
+      setError('兩次輸入的主管理密碼不一致');
       return;
     }
-    if (!setupConfirmed) {
-      setError('請確認已妥善備份 TOTP 密鑰與緊急恢復碼');
-      return;
-    }
+
     setLoading(true);
     try {
+      const validTotp = await verifyTotpCode(totpSecret, secondFactor);
+      if (!validTotp) {
+        setError(
+          '6 位數動態驗證碼不正確，請確認手機 Google Authenticator 已掃描 QR Code 並輸入最新動態碼',
+        );
+        return;
+      }
+
       const cfg = await createSecurityConfig(
         masterPassword,
         totpSecret,
@@ -171,7 +210,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   return (
     <div className="auth-gate-backdrop">
-      <div className="auth-gate-card">
+      <div className={`auth-gate-card ${hasToken && !secConfig ? 'is-wide' : ''}`}>
         <div className="auth-gate-header">
           <div className="auth-gate-logo">XMind Studio</div>
           <span className="version-badge">{APP_VERSION}</span>
@@ -182,8 +221,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <h1 className="auth-gate-title">個人專屬心智圖工作台</h1>
             <p className="auth-gate-desc">
               {localEnv
-                ? '本地端模式：請使用授權 Google 帳號登入即可開啟工作區。'
-                : '網路端安全模式：請先通過 Google 帳號白名單認證，並完成雙重驗證 (2FA)。'}
+                ? '本地端與遠端統一認證：請先通過 Google 帳號白名單登入，再進行 Google Authenticator 動態密碼驗證。'
+                : '網路端安全認證：請先通過 Google 帳號白名單登入，再進行 Google Authenticator 動態密碼驗證。'}
             </p>
 
             {error && <div className="auth-gate-error">{error}</div>}
@@ -204,79 +243,163 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 className="auth-link-btn"
                 onClick={() => setShowClientConfig((v) => !v)}
               >
-                {showClientConfig ? '收合 OAuth Client ID 設定' : '進階：自訂 OAuth Client ID'}
+                {showClientConfig
+                  ? '收合 OAuth Client ID 設定'
+                  : '進階：自訂 OAuth Client ID'}
               </button>
               {showClientConfig && (
                 <div className="auth-client-box">
                   <label htmlFor="mindmap-oauth-client-id">
-                    Google OAuth 2.0 Client ID
+                    Google OAuth 2.0 Client ID（預設已遮蔽保護）
                   </label>
-                  <input
-                    id="mindmap-oauth-client-id"
-                    type="text"
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    placeholder={DEFAULT_GOOGLE_CLIENT_ID}
-                  />
+                  <div className="auth-input-row">
+                    <input
+                      id="mindmap-oauth-client-id"
+                      type={showClientIdText ? 'text' : 'password'}
+                      value={customClientId}
+                      onChange={(e) => setCustomClientId(e.target.value)}
+                      placeholder="已套用預設受保護 Client ID（如需覆寫請輸入）"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      className="auth-toggle-btn"
+                      onClick={() => setShowClientIdText((v) => !v)}
+                    >
+                      {showClientIdText ? '隱藏' : '顯示'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
           </>
         ) : !secConfig ? (
           <form onSubmit={handleSetupSecurity} className="auth-2fa-form">
-            <h1 className="auth-gate-title">設定網路端雙重驗證 (2FA)</h1>
+            <h1 className="auth-gate-title">
+              設定 Google Authenticator 雙重驗證 (2FA)
+            </h1>
             <p className="auth-gate-desc">
-              偵測到遠端連線環境，首次使用請設定主密碼與 TOTP 驗證器。
+              {localEnv
+                ? '本地端安全模式：採用 PBKDF2-SHA256 六十萬次雜湊 ＋ RFC 6238 手機 6 位數動態驗證碼保護本機工作區。'
+                : '採用 PBKDF2-SHA256 六十萬次雜湊 ＋ RFC 6238 手機 6 位數動態驗證碼，遠端連線須完成雙重驗證設定。'}
             </p>
 
             {error && <div className="auth-gate-error">{error}</div>}
 
-            <div className="auth-secret-box">
-              <div>
-                <strong>TOTP 手動密鑰 (Base32)：</strong>
-                <code>{totpSecret}</code>
+            <div className="auth-step-box">
+              <div className="auth-step-title">
+                步驟 1：設定主管理密碼（至少 8 個字元）
               </div>
-              <div className="auth-otp-uri">
-                {buildOtpAuthUri(totpSecret)}
+              <label className="auth-field">
+                <span>主管理密碼</span>
+                <div className="auth-input-row">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={masterPassword}
+                    onChange={(e) => setMasterPassword(e.target.value)}
+                    placeholder="輸入主管理密碼..."
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="auth-toggle-btn"
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    {showPassword ? '隱藏密碼' : '顯示密碼'}
+                  </button>
+                </div>
+              </label>
+
+              <label className="auth-field">
+                <span>確認主管理密碼</span>
+                <div className="auth-input-row">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="再次輸入主管理密碼..."
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="auth-toggle-btn"
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    {showPassword ? '隱藏密碼' : '顯示密碼'}
+                  </button>
+                </div>
+              </label>
+            </div>
+
+            <div className="auth-step-box">
+              <div className="auth-step-title">
+                步驟 2：使用 Google Authenticator 掃描 QR Code
               </div>
-              <div className="auth-recovery-list">
-                <strong>緊急恢復碼（各限用一次）：</strong>
-                <div className="auth-recovery-grid">
-                  {recoveryCodes.map((code) => (
-                    <code key={code}>{code}</code>
-                  ))}
+              <div className="auth-qr-row">
+                {qrDataUrl && (
+                  <div className="auth-qr-wrap">
+                    <img
+                      src={qrDataUrl}
+                      alt="Google Authenticator QR Code"
+                      width={168}
+                      height={168}
+                    />
+                  </div>
+                )}
+                <div className="auth-secret-col">
+                  <div className="auth-secret-label">
+                    手動輸入密鑰 (Base32)：
+                  </div>
+                  <code className="auth-secret-code">{totpSecret}</code>
+                  <button
+                    type="button"
+                    className="auth-toggle-btn"
+                    onClick={handleCopySecret}
+                  >
+                    {copiedSecret ? '✓ 已複製密鑰' : '複製密鑰'}
+                  </button>
                 </div>
               </div>
             </div>
 
-            <label className="auth-field">
-              <span>主密碼（至少 10 字元）</span>
-              <input
-                type="password"
-                value={masterPassword}
-                onChange={(e) => setMasterPassword(e.target.value)}
-                required
-              />
-            </label>
+            <div className="auth-step-box">
+              <div className="auth-step-header">
+                <span className="auth-step-title">
+                  步驟 3：備份緊急恢復碼（各限用一次）
+                </span>
+                <button
+                  type="button"
+                  className="auth-toggle-btn"
+                  onClick={handleCopyRecovery}
+                >
+                  {copiedRecovery ? '✓ 已複製' : '全部複製'}
+                </button>
+              </div>
+              <div className="auth-recovery-grid">
+                {recoveryCodes.map((code) => (
+                  <code key={code}>{code}</code>
+                ))}
+              </div>
+            </div>
 
-            <label className="auth-field">
-              <span>確認主密碼</span>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-              />
-            </label>
-
-            <label className="auth-checkbox">
-              <input
-                type="checkbox"
-                checked={setupConfirmed}
-                onChange={(e) => setSetupConfirmed(e.target.checked)}
-              />
-              <span>我已妥善保存 TOTP 密鑰與緊急恢復碼</span>
-            </label>
+            <div className="auth-step-box">
+              <div className="auth-step-title">
+                步驟 4：輸入 Google Authenticator 顯示的 6 位數動態驗證碼
+              </div>
+              <label className="auth-field">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={secondFactor}
+                  onChange={(e) => setSecondFactor(e.target.value)}
+                  placeholder="輸入 6 位數動態碼 (例如 123456)"
+                  required
+                />
+              </label>
+            </div>
 
             <div className="auth-actions">
               <button
@@ -284,38 +407,50 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 className="auth-google-btn"
                 disabled={loading}
               >
-                {loading ? '加密建立中...' : '啟用並進入工作區'}
+                {loading ? '驗證並加密中...' : '確認啟用 2FA 並進入工作區'}
               </button>
-              <button
-                type="button"
-                className="auth-link-btn"
-                onClick={onLogout}
-              >
-                登出 Google 帳號
-              </button>
+              {!localEnv && (
+                <button
+                  type="button"
+                  className="auth-link-btn"
+                  onClick={onLogout}
+                >
+                  登出 Google 帳號
+                </button>
+              )}
             </div>
           </form>
         ) : (
           <form onSubmit={handleUnlockSecurity} className="auth-2fa-form">
             <h1 className="auth-gate-title">雙重驗證解鎖</h1>
             <p className="auth-gate-desc">
-              請輸入主密碼與 6 位數 TOTP 驗證碼（或 12 碼緊急恢復碼）。
+              請輸入主管理密碼與 Google Authenticator 6 位數動態驗證碼（或 12 碼緊急恢復碼）。
             </p>
 
             {error && <div className="auth-gate-error">{error}</div>}
 
             <label className="auth-field">
-              <span>主密碼</span>
-              <input
-                type="password"
-                value={masterPassword}
-                onChange={(e) => setMasterPassword(e.target.value)}
-                required
-              />
+              <span>主管理密碼</span>
+              <div className="auth-input-row">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={masterPassword}
+                  onChange={(e) => setMasterPassword(e.target.value)}
+                  placeholder="輸入主管理密碼..."
+                  required
+                />
+                <button
+                  type="button"
+                  className="auth-toggle-btn"
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? '隱藏密碼' : '顯示密碼'}
+                </button>
+              </div>
             </label>
 
             <label className="auth-field">
-              <span>6 位數驗證碼 / 緊急恢復碼</span>
+              <span>6 位數動態驗證碼 / 緊急恢復碼</span>
               <input
                 type="text"
                 value={secondFactor}
@@ -339,13 +474,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               >
                 {loading ? '驗證中...' : '解鎖工作區'}
               </button>
-              <button
-                type="button"
-                className="auth-link-btn"
-                onClick={onLogout}
-              >
-                切換 Google 帳號
-              </button>
+              {!localEnv && (
+                <button
+                  type="button"
+                  className="auth-link-btn"
+                  onClick={onLogout}
+                >
+                  切換 Google 帳號
+                </button>
+              )}
             </div>
           </form>
         )}

@@ -1,7 +1,7 @@
 {
   "name": "mindmap",
   "private": true,
-  "version": "1.13.0+20261206.1415",
+  "version": "1.13.2+20261206.1442",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,10 +13,12 @@
   },
   "dependencies": {
     "jszip": "^3.10.2",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

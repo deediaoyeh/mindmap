@@ -202,10 +202,15 @@ export async function verifyGoogleAccessToken(
   };
 }
 
-export function requestGoogleLoginToken(
+export async function requestGoogleLoginToken(
   clientId: string,
   prompt: '' | 'consent' | 'select_account' = 'select_account',
 ): Promise<{ accessToken: string; expiresIn: number }> {
+  const waitStart = Date.now();
+  while (!window.google?.accounts?.oauth2 && Date.now() - waitStart < 3000) {
+    await new Promise((r) => setTimeout(r, 150));
+  }
+
   return new Promise((resolve, reject) => {
     const oauth2 = window.google?.accounts?.oauth2;
     if (!oauth2) {

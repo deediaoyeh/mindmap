@@ -92,6 +92,7 @@ import {
 } from './core/xmindCodec';
 import { extractYouTubeVideoId } from './core/youtube';
 import {
+  clearSecuritySession,
   clearStoredAuth,
   getStoredAuthToken,
   getStoredAuthUser,
@@ -177,7 +178,7 @@ export function App() {
     getStoredAuthUser,
   );
   const [securityUnlocked, setSecurityUnlocked] = useState<boolean>(
-    () => isLocalHost() || isSecuritySessionValid(),
+    () => isSecuritySessionValid(),
   );
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'insert' | 'file' | null>(null);
@@ -1688,10 +1689,13 @@ export function App() {
     );
   }
 
-  if (!authToken || !securityUnlocked) {
+  const localEnv = isLocalHost();
+  const hasEffectiveAuth = localEnv || Boolean(authToken);
+
+  if (!hasEffectiveAuth || !securityUnlocked) {
     return (
       <AuthGate
-        hasToken={Boolean(authToken)}
+        hasToken={hasEffectiveAuth}
         isUnlocked={securityUnlocked}
         onAuthenticated={(token, user) => {
           setAuthToken(token);
@@ -1699,10 +1703,14 @@ export function App() {
         }}
         onUnlocked={() => setSecurityUnlocked(true)}
         onLogout={() => {
-          clearStoredAuth();
-          setAuthToken(null);
-          setAuthUser(null);
-          setSecurityUnlocked(isLocalHost());
+          if (localEnv) {
+            clearSecuritySession();
+          } else {
+            clearStoredAuth();
+            setAuthToken(null);
+            setAuthUser(null);
+          }
+          setSecurityUnlocked(false);
         }}
       />
     );
@@ -1734,12 +1742,21 @@ export function App() {
       {!activeMap ? (
         <WorkspaceDashboard
           workspace={workspace}
-          authUser={authUser}
+          authUser={
+            authUser ??
+            (localEnv
+              ? { email: 'localhost (2FA 已解鎖)', name: 'Local' }
+              : null)
+          }
           onLogout={() => {
-            clearStoredAuth();
-            setAuthToken(null);
-            setAuthUser(null);
-            setSecurityUnlocked(isLocalHost());
+            if (localEnv) {
+              clearSecuritySession();
+            } else {
+              clearStoredAuth();
+              setAuthToken(null);
+              setAuthUser(null);
+            }
+            setSecurityUnlocked(false);
           }}
           onOpenMap={openMapInEditor}
           onCreateMap={handleCreateMap}
