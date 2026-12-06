@@ -9,6 +9,13 @@ export interface WorkspaceFolder {
   driveFolderId?: string;
 }
 
+export interface MapVersionSnapshot {
+  id: string;
+  label: string;
+  createdAt: number;
+  sheets: Sheet[];
+}
+
 export interface WorkspaceMapItem {
   id: string;
   title: string;
@@ -21,6 +28,7 @@ export interface WorkspaceMapItem {
   driveFileId?: string;
   sheet: Sheet;
   sheets?: Sheet[];
+  versions?: MapVersionSnapshot[];
 }
 
 export function getMapSheets(item: WorkspaceMapItem): Sheet[] {
@@ -33,6 +41,7 @@ export function getMapSheets(item: WorkspaceMapItem): Sheet[] {
 export interface WorkspaceData {
   folders: WorkspaceFolder[];
   maps: WorkspaceMapItem[];
+  workspaceUpdatedAt?: number;
 }
 
 const WORKSPACE_STORAGE_KEY = 'mindmap.workspace.v2';
@@ -204,17 +213,19 @@ export function addFolder(
   name: string,
   parentId: string | null = null,
 ): { data: WorkspaceData; folderId: string } {
+  const now = Date.now();
   const trimmed = name.trim() || '新資料夾';
   const folder: WorkspaceFolder = {
     id: createId(),
     name: trimmed,
     parentId,
-    createdAt: Date.now(),
+    createdAt: now,
   };
   return {
     folderId: folder.id,
     data: {
       ...data,
+      workspaceUpdatedAt: now,
       folders: [...data.folders, folder],
     },
   };
@@ -227,6 +238,7 @@ export function deleteFolder(
   const target = data.folders.find((f) => f.id === folderId);
   const fallbackParentId = target?.parentId ?? null;
   return {
+    workspaceUpdatedAt: Date.now(),
     folders: data.folders
       .filter((f) => f.id !== folderId)
       .map((f) =>
@@ -252,6 +264,7 @@ export function moveFolder(
   }
   return {
     ...data,
+    workspaceUpdatedAt: Date.now(),
     folders: data.folders.map((f) =>
       f.id === folderId ? { ...f, parentId: targetParentId } : f,
     ),
@@ -267,6 +280,7 @@ export function updateMapSheet(
   const now = Date.now();
   return {
     ...data,
+    workspaceUpdatedAt: now,
     maps: data.maps.map((m) => {
       if (m.id !== mapId) return m;
       const prevSheets = getMapSheets(m);
@@ -301,6 +315,7 @@ export function setMapSheets(
   const now = Date.now();
   return {
     ...data,
+    workspaceUpdatedAt: now,
     maps: data.maps.map((m) =>
       m.id === mapId
         ? {
@@ -321,6 +336,7 @@ export function toggleMapStar(
 ): WorkspaceData {
   return {
     ...data,
+    workspaceUpdatedAt: Date.now(),
     maps: data.maps.map((m) =>
       m.id === mapId ? { ...m, starred: !m.starred } : m,
     ),
@@ -332,10 +348,12 @@ export function setMapTrashed(
   mapId: string,
   trashed: boolean,
 ): WorkspaceData {
+  const now = Date.now();
   return {
     ...data,
+    workspaceUpdatedAt: now,
     maps: data.maps.map((m) =>
-      m.id === mapId ? { ...m, trashed, updatedAt: Date.now() } : m,
+      m.id === mapId ? { ...m, trashed, updatedAt: now } : m,
     ),
   };
 }
@@ -346,6 +364,7 @@ export function permanentlyDeleteMap(
 ): WorkspaceData {
   return {
     ...data,
+    workspaceUpdatedAt: Date.now(),
     maps: data.maps.filter((m) => m.id !== mapId),
   };
 }
@@ -355,12 +374,127 @@ export function moveMapToFolder(
   mapId: string,
   folderId: string | null,
 ): WorkspaceData {
+  const now = Date.now();
   return {
     ...data,
+    workspaceUpdatedAt: now,
     maps: data.maps.map((m) =>
-      m.id === mapId ? { ...m, folderId, updatedAt: Date.now() } : m,
+      m.id === mapId ? { ...m, folderId, updatedAt: now } : m,
     ),
   };
+}
+
+export function saveMapVersion(
+  data: WorkspaceData,
+  mapId: string,
+  label = '',
+): WorkspaceData {
+  const now = Date.now();
+  return {
+    ...data,
+    workspaceUpdatedAt: now,
+    maps: data.maps.map((m) => {
+      if (m.id !== mapId) return m;
+      const clonedSheets = JSON.parse(
+        JSON.stringify(getMapSheets(m)),
+      ) as Sheet[];
+      const timeStr = new Date(now).toLocaleTimeString('zh-TW', {
+        hour12: false,
+      });
+      const snapshot: MapVersionSnapshot = {
+        id: createId(),
+        label: label.trim() || `版本快照 ${timeStr}`,
+        createdAt: now,
+        sheets: clonedSheets,
+      };
+      const nextVersions = [snapshot, ...(m.versions ?? [])].slice(0, 30);
+      return {
+        ...m,
+        updatedAt: now,
+        versions: nextVersions,
+      };
+    }),
+  };
+}
+
+export function restoreMapVersion(
+  data: WorkspaceData,
+  mapId: string,
+  versionId: string,
+): { data: WorkspaceData; restoredSheets: Sheet[] | null } {
+  const targetMap = data.maps.find((m) => m.id === mapId);
+  const targetVer = targetMap?.versions?.find((v) => v.id === versionId);
+  if (!targetMap || !targetVer || targetVer.sheets.length === 0) {
+    return { data, restoredSheets: null };
+  }
+
+  const now = Date.now();
+  const backupSnapshot: MapVersionSnapshot = {
+    id: createId(),
+    label: `還原前自動備份 (${new Date(now).toLocaleTimeString('zh-TW', { hour12: false })})`,
+    createdAt: now,
+    sheets: JSON.parse(JSON.stringify(getMapSheets(targetMap))) as Sheet[],
+  };
+  const restoredSheets = JSON.parse(
+    JSON.stringify(targetVer.sheets),
+  ) as Sheet[];
+
+  const nextData: WorkspaceData = {
+    ...data,
+    workspaceUpdatedAt: now,
+    maps: data.maps.map((m) =>
+      m.id === mapId
+        ? {
+            ...m,
+            title:
+              restoredSheets[0].title ||
+              restoredSheets[0].rootTopic.title ||
+              m.title,
+            updatedAt: now,
+            sheet: restoredSheets[0],
+            sheets: restoredSheets,
+            versions: [backupSnapshot, ...(m.versions ?? [])].slice(0, 30),
+          }
+        : m,
+    ),
+  };
+
+  return { data: nextData, restoredSheets };
+}
+
+export function deleteMapVersion(
+  data: WorkspaceData,
+  mapId: string,
+  versionId: string,
+): WorkspaceData {
+  const now = Date.now();
+  return {
+    ...data,
+    workspaceUpdatedAt: now,
+    maps: data.maps.map((m) =>
+      m.id === mapId
+        ? {
+            ...m,
+            updatedAt: now,
+            versions: (m.versions ?? []).filter((v) => v.id !== versionId),
+          }
+        : m,
+    ),
+  };
+}
+
+export function getWorkspaceTimestamp(data: WorkspaceData): number {
+  if (typeof data.workspaceUpdatedAt === 'number') {
+    return data.workspaceUpdatedAt;
+  }
+  let maxTs = 0;
+  for (const f of data.folders) {
+    if (f.createdAt > maxTs) maxTs = f.createdAt;
+  }
+  for (const m of data.maps) {
+    if (m.updatedAt > maxTs) maxTs = m.updatedAt;
+  }
+  return maxTs;
 }
 
 export function toXMindFileName(title: string): string {
@@ -369,6 +503,7 @@ export function toXMindFileName(title: string): string {
 }
 
 export function isUntouchedDefaultWorkspace(data: WorkspaceData): boolean {
+  if (typeof data.workspaceUpdatedAt === 'number') return false;
   if (data.folders.length !== 1 || data.maps.length !== 1) return false;
   const folder = data.folders[0];
   const map = data.maps[0];
@@ -378,7 +513,6 @@ export function isUntouchedDefaultWorkspace(data: WorkspaceData): boolean {
     !map.driveFileId &&
     !map.starred &&
     !map.trashed &&
-    (map.title === '中心主題' || map.title === '未命名心智圖') &&
     Math.abs(map.updatedAt - map.createdAt) < 2000
   );
 }
@@ -394,35 +528,9 @@ export function mergeWorkspaces(
     return local;
   }
 
-  const folderById = new Map<string, WorkspaceFolder>();
-  for (const f of remote.folders) {
-    folderById.set(f.id, { ...f, parentId: f.parentId ?? null });
-  }
-  for (const f of local.folders) {
-    const existing = folderById.get(f.id);
-    if (!existing) {
-      folderById.set(f.id, { ...f, parentId: f.parentId ?? null });
-    } else if (!existing.driveFolderId && f.driveFolderId) {
-      folderById.set(f.id, { ...existing, driveFolderId: f.driveFolderId });
-    }
-  }
-
-  const mapById = new Map<string, WorkspaceMapItem>();
-  for (const m of remote.maps) {
-    mapById.set(m.id, m);
-  }
-  for (const m of local.maps) {
-    const existing = mapById.get(m.id);
-    if (!existing || m.updatedAt > existing.updatedAt) {
-      mapById.set(m.id, {
-        ...m,
-        driveFileId: m.driveFileId ?? existing?.driveFileId,
-      });
-    }
-  }
-
-  return {
-    folders: Array.from(folderById.values()),
-    maps: Array.from(mapById.values()),
-  };
+  // Authoritative Last-Write-Wins snapshot: both sides stay 100% identical
+  // according to whoever modified the workspace most recently.
+  const localTs = getWorkspaceTimestamp(local);
+  const remoteTs = getWorkspaceTimestamp(remote);
+  return remoteTs >= localTs ? remote : local;
 }

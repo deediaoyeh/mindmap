@@ -300,7 +300,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
             }}
           >
             <span>🗑</span>
-            <span>Trash</span>
+            <span>垃圾桶 (Trash)</span>
             {trashedMaps.length > 0 && (
               <span className="sidebar-count">{trashedMaps.length}</span>
             )}

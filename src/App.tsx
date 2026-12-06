@@ -24,6 +24,7 @@ import {
   ShareModal,
 } from './components/ShareAndOverlays';
 import { TutorialModal } from './components/TutorialModal';
+import { VersionHistoryModal } from './components/VersionHistoryModal';
 import { WorkspaceDashboard } from './components/WorkspaceDashboard';
 import { exportCanvasToPng, exportCanvasToSvg } from './core/exportImage';
 import {
@@ -74,12 +75,15 @@ import {
   createMapItemFromSheet,
   createTemplateSheet,
   deleteFolder,
+  deleteMapVersion,
   getMapSheets,
   loadWorkspace,
   mergeWorkspaces,
   moveFolder,
   moveMapToFolder,
   permanentlyDeleteMap,
+  restoreMapVersion,
+  saveMapVersion,
   saveWorkspace,
   setMapSheets,
   setMapTrashed,
@@ -198,6 +202,7 @@ export function App() {
   const driveInitializedRef = useRef(false);
   const skipNextDrivePushRef = useRef(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [versionModalOpen, setVersionModalOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'insert' | 'file' | null>(null);
   const [localFileHandle, setLocalFileHandle] =
     useState<LocalFileHandleLike | null>(null);
@@ -1335,6 +1340,7 @@ export function App() {
         editingId ||
         shareOpen ||
         tutorialOpen ||
+        versionModalOpen ||
         pitchOpen ||
         Boolean(noteEditorTarget) ||
         renamingTitle ||
@@ -1468,6 +1474,7 @@ export function App() {
     editingId,
     shareOpen,
     tutorialOpen,
+    versionModalOpen,
     pitchOpen,
     noteEditorTarget,
     renamingTitle,
@@ -2353,6 +2360,14 @@ export function App() {
             >
               <button
                 type="button"
+                className="pill-btn"
+                onClick={() => setVersionModalOpen(true)}
+                data-tooltip="版本紀錄 / 儲存版本快照"
+              >
+                🕘 版本
+              </button>
+              <button
+                type="button"
                 className="share-pill-btn"
                 onClick={() => setShareOpen(true)}
                 data-tooltip="分享與匯出 (Share / Export)"
@@ -2792,6 +2807,37 @@ export function App() {
         open={tutorialOpen}
         onClose={() => setTutorialOpen(false)}
       />
+
+      {activeMap && (
+        <VersionHistoryModal
+          open={versionModalOpen}
+          mapTitle={activeMap.title}
+          versions={activeMap.versions ?? []}
+          onClose={() => setVersionModalOpen(false)}
+          onSaveVersion={(label) => {
+            setWorkspace((prev) => saveMapVersion(prev, activeMap.id, label));
+          }}
+          onRestoreVersion={(versionId) => {
+            const { data: nextWs, restoredSheets } = restoreMapVersion(
+              workspace,
+              activeMap.id,
+              versionId,
+            );
+            if (!restoredSheets || restoredSheets.length === 0) return;
+            setWorkspace(nextWs);
+            setActiveSheetIndex(0);
+            setHistory(createHistory(restoredSheets[0]));
+            setSelectedId('root');
+            setSelectedIds(['root']);
+            setVersionModalOpen(false);
+          }}
+          onDeleteVersion={(versionId) => {
+            setWorkspace((prev) =>
+              deleteMapVersion(prev, activeMap.id, versionId),
+            );
+          }}
+        />
+      )}
 
       <MediaViewerModal
         target={viewerTarget}

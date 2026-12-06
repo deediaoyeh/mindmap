@@ -5,11 +5,14 @@ import {
   createMapItemFromSheet,
   createTemplateSheet,
   deleteFolder,
+  deleteMapVersion,
   getFolderBreadcrumbs,
   mergeWorkspaces,
   moveFolder,
   moveMapToFolder,
   permanentlyDeleteMap,
+  restoreMapVersion,
+  saveMapVersion,
   setMapTrashed,
   toggleMapStar,
   updateMapSheet,
@@ -83,7 +86,7 @@ describe('workspaceStore', () => {
     ).toBe(parentId);
   });
 
-  it('restores remote folders and maps over untouched default workspace and merges edits', () => {
+  it('picks the latest authoritative snapshot in mergeWorkspaces without resurrecting deleted items', () => {
     const freshLocal = createInitialWorkspace();
     const remoteBase = createInitialWorkspace();
     const { data: withFolder, folderId } = addFolder(remoteBase, '工作區', null);
@@ -91,10 +94,49 @@ describe('workspaceStore', () => {
       createTemplateSheet('map', '雲端心智圖'),
       folderId,
     );
-    const remote = { ...withFolder, maps: [customMap] };
+    const remote = {
+      ...withFolder,
+      maps: [customMap],
+      workspaceUpdatedAt: 1000,
+    };
 
     const restored = mergeWorkspaces(freshLocal, remote);
     expect(restored.folders.some((f) => f.name === '工作區')).toBe(true);
     expect(restored.maps.some((m) => m.title === '雲端心智圖')).toBe(true);
+
+    // Local deletes the map later -> local wins as exact snapshot (no resurrection)
+    const localAfterDelete = {
+      ...permanentlyDeleteMap(remote, customMap.id),
+      workspaceUpdatedAt: 2000,
+    };
+    const synced = mergeWorkspaces(localAfterDelete, remote);
+    expect(synced.maps.some((m) => m.id === customMap.id)).toBe(false);
+  });
+
+  it('saves, restores (with auto-backup), and deletes mind map versions', () => {
+    const ws = createInitialWorkspace();
+    const mapId = ws.maps[0].id;
+    const v1Ws = saveMapVersion(ws, mapId, '初稿 v1');
+    const v1Id = v1Ws.maps[0].versions?.[0].id;
+    expect(v1Id).toBeTruthy();
+
+    const editedWs = updateMapSheet(v1Ws, mapId, {
+      ...v1Ws.maps[0].sheet,
+      rootTopic: { ...v1Ws.maps[0].sheet.rootTopic, title: '被誤改的標題' },
+    });
+    expect(editedWs.maps[0].title).toBe('被誤改的標題');
+
+    const { data: restoredWs, restoredSheets } = restoreMapVersion(
+      editedWs,
+      mapId,
+      v1Id!,
+    );
+    expect(restoredSheets).not.toBeNull();
+    expect(restoredWs.maps[0].title).not.toBe('被誤改的標題');
+    // Auto-backup before restore is added
+    expect((restoredWs.maps[0].versions ?? []).length).toBe(2);
+
+    const afterDel = deleteMapVersion(restoredWs, mapId, v1Id!);
+    expect(afterDel.maps[0].versions?.some((v) => v.id === v1Id)).toBe(false);
   });
 });
