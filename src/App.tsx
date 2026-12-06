@@ -99,17 +99,10 @@ import {
 } from './core/xmindCodec';
 import { extractYouTubeVideoId } from './core/youtube';
 import {
-  clearSecuritySession,
   clearStoredAuth,
-  getSavedAuthClientId,
   getStoredAuthToken,
   getStoredAuthUser,
-  isLocalHost,
   isSecuritySessionValid,
-  requestGoogleLoginToken,
-  storeAuthToken,
-  storeAuthUser,
-  verifyGoogleAccessToken,
   type AuthenticatedUser,
 } from './core/auth';
 import {
@@ -1799,13 +1792,10 @@ export function App() {
     );
   }
 
-  const localEnv = isLocalHost();
-  const hasEffectiveAuth = localEnv || Boolean(authToken);
-
-  if (!hasEffectiveAuth || !securityUnlocked) {
+  if (!authToken || !securityUnlocked) {
     return (
       <AuthGate
-        hasToken={hasEffectiveAuth}
+        hasToken={Boolean(authToken)}
         authToken={authToken}
         isUnlocked={securityUnlocked}
         onAuthenticated={(token, user) => {
@@ -1814,13 +1804,9 @@ export function App() {
         }}
         onUnlocked={() => setSecurityUnlocked(true)}
         onLogout={() => {
-          if (localEnv) {
-            clearSecuritySession();
-          } else {
-            clearStoredAuth();
-            setAuthToken(null);
-            setAuthUser(null);
-          }
+          clearStoredAuth();
+          setAuthToken(null);
+          setAuthUser(null);
           setSecurityUnlocked(false);
         }}
       />
@@ -1853,12 +1839,7 @@ export function App() {
       {!activeMap ? (
         <WorkspaceDashboard
           workspace={workspace}
-          authUser={
-            authUser ??
-            (localEnv
-              ? { email: 'localhost (2FA 已解鎖)', name: 'Local' }
-              : null)
-          }
+          authUser={authUser}
           hasDriveToken={Boolean(authToken)}
           driveSyncState={driveSyncState}
           driveSyncMsg={driveSyncMsg}
@@ -1892,33 +1873,10 @@ export function App() {
               );
             }
           }}
-          onConnectDrive={async () => {
-            try {
-              const clientId = getSavedAuthClientId();
-              const { accessToken, expiresIn } = await requestGoogleLoginToken(
-                clientId,
-                'select_account',
-              );
-              const user = await verifyGoogleAccessToken(accessToken, clientId);
-              storeAuthToken(accessToken, expiresIn);
-              storeAuthUser(user);
-              setAuthToken(accessToken);
-              setAuthUser(user);
-            } catch (err) {
-              setDriveSyncState('error');
-              setDriveSyncMsg(
-                err instanceof Error ? err.message : 'Google Drive 連結失敗',
-              );
-            }
-          }}
           onLogout={() => {
-            if (localEnv) {
-              clearSecuritySession();
-            } else {
-              clearStoredAuth();
-              setAuthToken(null);
-              setAuthUser(null);
-            }
+            clearStoredAuth();
+            setAuthToken(null);
+            setAuthUser(null);
             setSecurityUnlocked(false);
           }}
           onOpenMap={openMapInEditor}

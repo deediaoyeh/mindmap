@@ -8,7 +8,6 @@ import {
   generateRecoveryCodes,
   getSavedAuthClientId,
   grantSecuritySession,
-  isLocalHost,
   loadSecurityConfig,
   MAX_AUTH_FAILURES,
   readLockoutState,
@@ -232,8 +231,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
   };
 
-  const localEnv = isLocalHost();
-
   return (
     <div className="auth-gate-backdrop">
       <div className={`auth-gate-card ${hasToken && !secConfig ? 'is-wide' : ''}`}>
@@ -246,9 +243,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <>
             <h1 className="auth-gate-title">個人專屬心智圖工作台</h1>
             <p className="auth-gate-desc">
-              {localEnv
-                ? '本地端與遠端統一認證：請先通過 Google 帳號白名單登入，再進行 Google Authenticator 動態密碼驗證。'
-                : '網路端安全認證：請先通過 Google 帳號白名單登入，再進行 Google Authenticator 動態密碼驗證。'}
+              網路端安全認證：請先通過 Google 帳號白名單登入，再進行 Google Authenticator 動態密碼驗證。
             </p>
 
             {error && <div className="auth-gate-error">{error}</div>}
@@ -305,9 +300,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               設定 Google Authenticator 雙重驗證 (2FA)
             </h1>
             <p className="auth-gate-desc">
-              {localEnv
-                ? '本地端安全模式：採用 PBKDF2-SHA256 六十萬次雜湊 ＋ RFC 6238 手機 6 位數動態驗證碼保護本機工作區。'
-                : '採用 PBKDF2-SHA256 六十萬次雜湊 ＋ RFC 6238 手機 6 位數動態驗證碼，遠端連線須完成雙重驗證設定。'}
+              採用 PBKDF2-SHA256 六十萬次雜湊 ＋ RFC 6238 手機 6 位數動態驗證碼，遠端連線須完成雙重驗證設定。
             </p>
 
             {error && <div className="auth-gate-error">{error}</div>}
@@ -435,15 +428,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               >
                 {loading ? '驗證並加密中...' : '確認啟用 2FA 並進入工作區'}
               </button>
-              {!localEnv && (
-                <button
-                  type="button"
-                  className="auth-link-btn"
-                  onClick={onLogout}
-                >
-                  登出 Google 帳號
-                </button>
-              )}
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={onLogout}
+              >
+                登出 Google 帳號
+              </button>
             </div>
           </form>
         ) : (
@@ -500,15 +491,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               >
                 {loading ? '驗證中...' : '解鎖工作區'}
               </button>
-              {!localEnv && (
-                <button
-                  type="button"
-                  className="auth-link-btn"
-                  onClick={onLogout}
-                >
-                  切換 Google 帳號
-                </button>
-              )}
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={onLogout}
+              >
+                切換 Google 帳號
+              </button>
             </div>
           </form>
         )}
