@@ -13,15 +13,16 @@ npm run build
 
 echo "==> [3/4] 同步更新本機跨平台測試包 (Mac & Windows)..."
 npm run build:portable
-REL_DIR="release/MindMap-Portable"
+REL_DIR="release/mindmap-portable"
+rm -rf release/MindMap-Portable release/MindMap-Latest-Mac-Win.zip "$REL_DIR"
 mkdir -p "$REL_DIR"
-cp dist-portable/index.html "$REL_DIR/MindMap.html"
+cp dist-portable/index.html "$REL_DIR/mindmap.html"
 cp TUTORIAL.md "$REL_DIR/TUTORIAL.md"
 
 cat > "$REL_DIR/Start-Mac.command" <<'EOF'
 #!/bin/bash
 cd "$(dirname "$0")"
-open "http://localhost:8765/MindMap.html"
+open "http://localhost:8765/mindmap.html"
 python3 -m http.server 8765
 EOF
 chmod +x "$REL_DIR/Start-Mac.command"
@@ -29,10 +30,10 @@ chmod +x "$REL_DIR/Start-Mac.command"
 cat > "$REL_DIR/Start-Windows.bat" <<'EOF'
 @echo off
 cd /d "%~dp0"
-start "" "MindMap.html"
+start "" "mindmap.html"
 EOF
 
-(cd release && rm -f MindMap-Latest-Mac-Win.zip && zip -rq MindMap-Latest-Mac-Win.zip MindMap-Portable)
+(cd release && rm -f mindmap-latest-mac-win.zip && zip -rq mindmap-latest-mac-win.zip mindmap-portable)
 
 echo "==> [4/4] 同步推送至 GitHub (自動觸發 GitHub Pages 更新)..."
 git add -A

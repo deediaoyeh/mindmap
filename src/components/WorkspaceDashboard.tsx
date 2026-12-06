@@ -246,7 +246,7 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
       {/* Left Sidebar */}
       <aside className={`dashboard-sidebar ${mobileNavOpen ? 'is-open' : ''}`}>
         <div className="sidebar-brand">
-          <div className="sidebar-brand-title">XMind Works</div>
+          <div className="sidebar-brand-title">mindmap</div>
           <span className="version-badge dark">{APP_VERSION}</span>
         </div>
 

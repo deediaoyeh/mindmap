@@ -363,6 +363,11 @@ export function moveMapToFolder(
   };
 }
 
+export function toXMindFileName(title: string): string {
+  const clean = (title || 'mindmap').trim().replace(/[\\/:*?"<>|]+/g, '_');
+  return clean.toLowerCase().endsWith('.xmind') ? clean : `${clean}.xmind`;
+}
+
 export function isUntouchedDefaultWorkspace(data: WorkspaceData): boolean {
   if (data.folders.length !== 1 || data.maps.length !== 1) return false;
   const folder = data.folders[0];

@@ -83,6 +83,7 @@ import {
   saveWorkspace,
   setMapSheets,
   setMapTrashed,
+  toXMindFileName,
   toggleMapStar,
   updateMapSheet,
   type WorkspaceData,
@@ -331,35 +332,7 @@ export function App() {
         if (cancelled) return;
         if (remote) {
           skipNextDrivePushRef.current = true;
-          setWorkspace((prev) => {
-            const merged =
-              prev.folders.length === 1 &&
-              prev.maps.length === 1 &&
-              prev.folders[0].name === '常用' &&
-              !prev.maps[0].driveFileId &&
-              Math.abs(prev.maps[0].updatedAt - prev.maps[0].createdAt) < 2000
-                ? remote
-                : {
-                    folders: [
-                      ...remote.folders,
-                      ...prev.folders.filter(
-                        (lf) => !remote.folders.some((rf) => rf.id === lf.id),
-                      ),
-                    ],
-                    maps: [
-                      ...remote.maps.map((rm) => {
-                        const lm = prev.maps.find((m) => m.id === rm.id);
-                        return lm && lm.updatedAt > rm.updatedAt ? lm : rm;
-                      }),
-                      ...prev.maps.filter(
-                        (lm) =>
-                          !remote.maps.some((rm) => rm.id === lm.id) &&
-                          Math.abs(lm.updatedAt - lm.createdAt) >= 2000,
-                      ),
-                    ],
-                  };
-            return merged;
-          });
+          setWorkspace((prev) => mergeWorkspaces(prev, remote));
         } else {
           const synced = await pushWorkspaceToDrive(
             authToken,
@@ -1035,7 +1008,7 @@ export function App() {
 
   const handleExportXMind = async () => {
     const blob = await exportSheetsToXMindBlob(activeSheets, APP_VERSION);
-    downloadBlob(blob, `${activeMap?.title ?? sheet.title}.xmind`);
+    downloadBlob(blob, toXMindFileName(activeMap?.title ?? sheet.title));
   };
 
   const handleSaveLocalFile = useCallback(
@@ -1965,7 +1938,7 @@ export function App() {
             const blob = new Blob([JSON.stringify(workspace, null, 2)], {
               type: 'application/json;charset=utf-8',
             });
-            downloadBlob(blob, `MindMap-Workspace-${APP_VERSION}.json`);
+            downloadBlob(blob, `mindmap-workspace-${APP_VERSION}.json`);
           }}
           onImportWorkspaceBackup={(jsonText) => {
             try {

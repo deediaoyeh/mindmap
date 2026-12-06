@@ -238,7 +238,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     <div className="auth-gate-backdrop">
       <div className={`auth-gate-card ${hasToken && !secConfig ? 'is-wide' : ''}`}>
         <div className="auth-gate-header">
-          <div className="auth-gate-logo">XMind Studio</div>
+          <div className="auth-gate-logo">mindmap</div>
           <span className="version-badge">{APP_VERSION}</span>
         </div>
 

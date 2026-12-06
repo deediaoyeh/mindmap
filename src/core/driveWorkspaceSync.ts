@@ -1,6 +1,7 @@
 import type { SecurityConfig } from './auth';
 import {
   getMapSheets,
+  toXMindFileName,
   type WorkspaceData,
   type WorkspaceFolder,
   type WorkspaceMapItem,
@@ -275,9 +276,7 @@ export async function pushWorkspaceToDrive(
     const parentDriveId =
       (map.folderId ? folderDriveIds.get(map.folderId) : undefined) ?? rootId;
     const blob = await exportSheetsToXMindBlob(getMapSheets(map), appVersion);
-    const fileName = map.title.endsWith('.xmind')
-      ? map.title
-      : `${map.title}.xmind`;
+    const fileName = toXMindFileName(map.title);
     const fileId = await uploadMultipartFile(
       token,
       fileName,
