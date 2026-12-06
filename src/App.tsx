@@ -94,12 +94,21 @@ import { extractYouTubeVideoId } from './core/youtube';
 import {
   clearSecuritySession,
   clearStoredAuth,
+  getSavedAuthClientId,
   getStoredAuthToken,
   getStoredAuthUser,
   isLocalHost,
   isSecuritySessionValid,
+  requestGoogleLoginToken,
+  storeAuthToken,
+  storeAuthUser,
+  verifyGoogleAccessToken,
   type AuthenticatedUser,
 } from './core/auth';
+import {
+  pullWorkspaceFromDrive,
+  pushWorkspaceToDrive,
+} from './core/driveWorkspaceSync';
 import {
   openLocalXMindWithPicker,
   saveAsLocalXMindFile,
@@ -180,6 +189,12 @@ export function App() {
   const [securityUnlocked, setSecurityUnlocked] = useState<boolean>(
     () => isSecuritySessionValid(),
   );
+  const [driveSyncState, setDriveSyncState] = useState<
+    'idle' | 'syncing' | 'synced' | 'error'
+  >('idle');
+  const [driveSyncMsg, setDriveSyncMsg] = useState<string>('');
+  const driveInitializedRef = useRef(false);
+  const skipNextDrivePushRef = useRef(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'insert' | 'file' | null>(null);
   const [localFileHandle, setLocalFileHandle] =
@@ -299,6 +314,119 @@ export function App() {
     const ts = saveWorkspace(workspace);
     setSavedAt(ts);
   }, [workspace]);
+
+  // Initial pull/merge from Google Drive (XMind_Studio) once signed in & unlocked.
+  useEffect(() => {
+    if (!authToken || !securityUnlocked) {
+      driveInitializedRef.current = false;
+      return;
+    }
+    if (driveInitializedRef.current) return;
+    let cancelled = false;
+    setDriveSyncState('syncing');
+
+    pullWorkspaceFromDrive(authToken)
+      .then(async (remote) => {
+        if (cancelled) return;
+        if (remote) {
+          skipNextDrivePushRef.current = true;
+          setWorkspace((prev) => {
+            const merged =
+              prev.folders.length === 1 &&
+              prev.maps.length === 1 &&
+              prev.folders[0].name === '常用' &&
+              !prev.maps[0].driveFileId &&
+              Math.abs(prev.maps[0].updatedAt - prev.maps[0].createdAt) < 2000
+                ? remote
+                : {
+                    folders: [
+                      ...remote.folders,
+                      ...prev.folders.filter(
+                        (lf) => !remote.folders.some((rf) => rf.id === lf.id),
+                      ),
+                    ],
+                    maps: [
+                      ...remote.maps.map((rm) => {
+                        const lm = prev.maps.find((m) => m.id === rm.id);
+                        return lm && lm.updatedAt > rm.updatedAt ? lm : rm;
+                      }),
+                      ...prev.maps.filter(
+                        (lm) =>
+                          !remote.maps.some((rm) => rm.id === lm.id) &&
+                          Math.abs(lm.updatedAt - lm.createdAt) >= 2000,
+                      ),
+                    ],
+                  };
+            return merged;
+          });
+        } else {
+          const synced = await pushWorkspaceToDrive(
+            authToken,
+            workspace,
+            APP_VERSION,
+            activeMapId,
+          );
+          if (!cancelled) {
+            skipNextDrivePushRef.current = true;
+            setWorkspace(synced);
+          }
+        }
+        if (!cancelled) {
+          driveInitializedRef.current = true;
+          setDriveSyncState('synced');
+          setDriveSyncMsg(
+            new Date().toLocaleTimeString('zh-TW', { hour12: false }),
+          );
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        driveInitializedRef.current = true;
+        setDriveSyncState('error');
+        setDriveSyncMsg(
+          err instanceof Error ? err.message : 'Google Drive 同步失敗',
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken, securityUnlocked]);
+
+  // Debounced auto-push workspace & active .xmind files to Google Drive.
+  useEffect(() => {
+    if (!authToken || !securityUnlocked || !driveInitializedRef.current) return;
+    if (skipNextDrivePushRef.current) {
+      skipNextDrivePushRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      setDriveSyncState('syncing');
+      try {
+        const synced = await pushWorkspaceToDrive(
+          authToken,
+          workspace,
+          APP_VERSION,
+          activeMapId,
+        );
+        skipNextDrivePushRef.current = true;
+        setWorkspace(synced);
+        setDriveSyncState('synced');
+        setDriveSyncMsg(
+          new Date().toLocaleTimeString('zh-TW', { hour12: false }),
+        );
+      } catch (err) {
+        setDriveSyncState('error');
+        setDriveSyncMsg(
+          err instanceof Error ? err.message : 'Google Drive 同步失敗',
+        );
+      }
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, [authToken, securityUnlocked, workspace, activeMapId]);
 
   // Sync editor sheet changes back into active workspace map item.
   useEffect(() => {
@@ -1696,6 +1824,7 @@ export function App() {
     return (
       <AuthGate
         hasToken={hasEffectiveAuth}
+        authToken={authToken}
         isUnlocked={securityUnlocked}
         onAuthenticated={(token, user) => {
           setAuthToken(token);
@@ -1748,6 +1877,51 @@ export function App() {
               ? { email: 'localhost (2FA 已解鎖)', name: 'Local' }
               : null)
           }
+          hasDriveToken={Boolean(authToken)}
+          driveSyncState={driveSyncState}
+          driveSyncMsg={driveSyncMsg}
+          onSyncDriveNow={async () => {
+            if (!authToken) return;
+            setDriveSyncState('syncing');
+            try {
+              const synced = await pushWorkspaceToDrive(
+                authToken,
+                workspace,
+                APP_VERSION,
+                activeMapId,
+              );
+              skipNextDrivePushRef.current = true;
+              setWorkspace(synced);
+              setDriveSyncState('synced');
+              setDriveSyncMsg(
+                new Date().toLocaleTimeString('zh-TW', { hour12: false }),
+              );
+            } catch (err) {
+              setDriveSyncState('error');
+              setDriveSyncMsg(
+                err instanceof Error ? err.message : 'Google Drive 同步失敗',
+              );
+            }
+          }}
+          onConnectDrive={async () => {
+            try {
+              const clientId = getSavedAuthClientId();
+              const { accessToken, expiresIn } = await requestGoogleLoginToken(
+                clientId,
+                'select_account',
+              );
+              const user = await verifyGoogleAccessToken(accessToken, clientId);
+              storeAuthToken(accessToken, expiresIn);
+              storeAuthUser(user);
+              setAuthToken(accessToken);
+              setAuthUser(user);
+            } catch (err) {
+              setDriveSyncState('error');
+              setDriveSyncMsg(
+                err instanceof Error ? err.message : 'Google Drive 連結失敗',
+              );
+            }
+          }}
           onLogout={() => {
             if (localEnv) {
               clearSecuritySession();

@@ -222,7 +222,7 @@ export async function requestGoogleLoginToken(
 
     const client = oauth2.initTokenClient({
       client_id: clientId,
-      scope: 'openid email profile',
+      scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
           reject(

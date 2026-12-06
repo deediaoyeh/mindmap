@@ -6,6 +6,7 @@ export interface WorkspaceFolder {
   name: string;
   parentId: string | null;
   createdAt: number;
+  driveFolderId?: string;
 }
 
 export interface WorkspaceMapItem {
@@ -359,5 +360,64 @@ export function moveMapToFolder(
     maps: data.maps.map((m) =>
       m.id === mapId ? { ...m, folderId, updatedAt: Date.now() } : m,
     ),
+  };
+}
+
+export function isUntouchedDefaultWorkspace(data: WorkspaceData): boolean {
+  if (data.folders.length !== 1 || data.maps.length !== 1) return false;
+  const folder = data.folders[0];
+  const map = data.maps[0];
+  return (
+    folder.name === '常用' &&
+    !folder.parentId &&
+    !map.driveFileId &&
+    !map.starred &&
+    !map.trashed &&
+    (map.title === '中心主題' || map.title === '未命名心智圖') &&
+    Math.abs(map.updatedAt - map.createdAt) < 2000
+  );
+}
+
+export function mergeWorkspaces(
+  local: WorkspaceData,
+  remote: WorkspaceData,
+): WorkspaceData {
+  if (isUntouchedDefaultWorkspace(local)) {
+    return remote;
+  }
+  if (isUntouchedDefaultWorkspace(remote)) {
+    return local;
+  }
+
+  const folderById = new Map<string, WorkspaceFolder>();
+  for (const f of remote.folders) {
+    folderById.set(f.id, { ...f, parentId: f.parentId ?? null });
+  }
+  for (const f of local.folders) {
+    const existing = folderById.get(f.id);
+    if (!existing) {
+      folderById.set(f.id, { ...f, parentId: f.parentId ?? null });
+    } else if (!existing.driveFolderId && f.driveFolderId) {
+      folderById.set(f.id, { ...existing, driveFolderId: f.driveFolderId });
+    }
+  }
+
+  const mapById = new Map<string, WorkspaceMapItem>();
+  for (const m of remote.maps) {
+    mapById.set(m.id, m);
+  }
+  for (const m of local.maps) {
+    const existing = mapById.get(m.id);
+    if (!existing || m.updatedAt > existing.updatedAt) {
+      mapById.set(m.id, {
+        ...m,
+        driveFileId: m.driveFileId ?? existing?.driveFileId,
+      });
+    }
+  }
+
+  return {
+    folders: Array.from(folderById.values()),
+    maps: Array.from(mapById.values()),
   };
 }

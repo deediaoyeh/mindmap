@@ -20,6 +20,11 @@ interface DragPayload {
 interface WorkspaceDashboardProps {
   workspace: WorkspaceData;
   authUser?: AuthenticatedUser | null;
+  hasDriveToken?: boolean;
+  driveSyncState?: 'idle' | 'syncing' | 'synced' | 'error';
+  driveSyncMsg?: string;
+  onSyncDriveNow?: () => void;
+  onConnectDrive?: () => void;
   onLogout?: () => void;
   onOpenMap: (mapId: string) => void;
   onCreateMap: (direction: LayoutDirection, folderId: string | null) => void;
@@ -96,6 +101,11 @@ const MiniMapPreview: React.FC<{ rootTopic: Topic }> = React.memo(
 export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
   workspace,
   authUser,
+  hasDriveToken = false,
+  driveSyncState = 'idle',
+  driveSyncMsg = '',
+  onSyncDriveNow,
+  onConnectDrive,
   onLogout,
   onOpenMap,
   onCreateMap,
@@ -332,6 +342,34 @@ export const WorkspaceDashboard: React.FC<WorkspaceDashboardProps> = ({
           >
             📥 載入同步工作區 (.json)
           </button>
+          {hasDriveToken && onSyncDriveNow ? (
+            <button
+              type="button"
+              className="sidebar-action-btn"
+              onClick={onSyncDriveNow}
+              title={driveSyncMsg || '同步至 Google Drive (XMind_Studio)'}
+            >
+              {driveSyncState === 'syncing'
+                ? '↻ Google Drive 同步中...'
+                : driveSyncState === 'error'
+                  ? `⚠ 同步失敗（點擊重試）`
+                  : `☁ Drive 已同步${driveSyncMsg ? ` (${driveSyncMsg})` : ''}`}
+            </button>
+          ) : (
+            onConnectDrive && (
+              <button
+                type="button"
+                className="sidebar-action-btn"
+                onClick={onConnectDrive}
+                title={driveSyncMsg || '連結 Google Drive 以跨裝置同步'}
+              >
+                🔗 連結 Google Drive 同步
+              </button>
+            )
+          )}
+          {driveSyncState === 'error' && driveSyncMsg && (
+            <div className="sidebar-sync-err">{driveSyncMsg}</div>
+          )}
           {authUser && onLogout && (
             <div className="sidebar-auth-bar">
               <span className="sidebar-auth-email" title={authUser.email}>

@@ -3262,3 +3262,10 @@ body,
 .sidebar-logout-btn:hover {
   background: rgba(255, 255, 255, 0.14);
 }
+
+.sidebar-sync-err {
+  font-size: 11px;
+  color: #fca5a5;
+  line-height: 1.4;
+  padding: 2px 4px;
+}

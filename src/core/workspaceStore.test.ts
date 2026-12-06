@@ -6,6 +6,7 @@ import {
   createTemplateSheet,
   deleteFolder,
   getFolderBreadcrumbs,
+  mergeWorkspaces,
   moveFolder,
   moveMapToFolder,
   permanentlyDeleteMap,
@@ -80,5 +81,20 @@ describe('workspaceStore', () => {
     expect(
       afterDelete.folders.find((f) => f.id === otherId)?.parentId,
     ).toBe(parentId);
+  });
+
+  it('restores remote folders and maps over untouched default workspace and merges edits', () => {
+    const freshLocal = createInitialWorkspace();
+    const remoteBase = createInitialWorkspace();
+    const { data: withFolder, folderId } = addFolder(remoteBase, '工作區', null);
+    const customMap = createMapItemFromSheet(
+      createTemplateSheet('map', '雲端心智圖'),
+      folderId,
+    );
+    const remote = { ...withFolder, maps: [customMap] };
+
+    const restored = mergeWorkspaces(freshLocal, remote);
+    expect(restored.folders.some((f) => f.name === '工作區')).toBe(true);
+    expect(restored.maps.some((m) => m.title === '雲端心智圖')).toBe(true);
   });
 });

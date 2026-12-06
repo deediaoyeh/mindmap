@@ -25,10 +25,15 @@ import {
   type AuthenticatedUser,
   type SecurityConfig,
 } from '../core/auth';
+import {
+  pullSecurityConfigFromDrive,
+  pushSecurityConfigToDrive,
+} from '../core/driveWorkspaceSync';
 import { APP_VERSION } from '../version';
 
 interface AuthGateProps {
   hasToken: boolean;
+  authToken?: string | null;
   isUnlocked: boolean;
   onAuthenticated: (token: string, user: AuthenticatedUser) => void;
   onUnlocked: () => void;
@@ -37,6 +42,7 @@ interface AuthGateProps {
 
 export const AuthGate: React.FC<AuthGateProps> = ({
   hasToken,
+  authToken,
   isUnlocked,
   onAuthenticated,
   onUnlocked,
@@ -65,6 +71,23 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [lockout, setLockout] = useState(readLockoutState);
+
+  useEffect(() => {
+    if (!hasToken || isUnlocked || secConfig || !authToken) return;
+    let cancelled = false;
+    pullSecurityConfigFromDrive(authToken)
+      .then((remoteCfg) => {
+        if (cancelled || !remoteCfg) return;
+        saveSecurityConfig(remoteCfg);
+        setSecConfig(remoteCfg);
+      })
+      .catch(() => {
+        // Ignore if Drive security config does not exist yet.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasToken, isUnlocked, secConfig, authToken]);
 
   useEffect(() => {
     if (hasToken && !isUnlocked && !secConfig && !totpSecret) {
@@ -147,6 +170,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         recoveryCodes,
       );
       saveSecurityConfig(cfg);
+      if (authToken) {
+        await pushSecurityConfigToDrive(authToken, cfg).catch(() => {});
+      }
       setSecConfig(cfg);
       grantSecuritySession();
       resetAuthFailures();
